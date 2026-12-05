@@ -176,3 +176,81 @@ silently rewriting its history. Planned checks are not passing checks.
 - **Checkpoint:** The user's saved decode function now has the corrected phase
   guard, model-call indentation, and `decode_one` name. Both modules pass syntax
   compilation. The synthetic execution check is not yet written or run.
+
+## D012 — Transfer a current source bundle and run the canary in a fresh process
+
+- **Date:** 5 December 2026
+- **Decision:** Use the existing source packager to transfer the user's saved
+  files to Colab. Extract into a new temporary directory and run the canary as
+  a Python module in a subprocess with that extracted project as its working
+  directory. Use the Colab environment's PyTorch on CPU for this synthetic test.
+- **Why:** One ZIP preserves directories and avoids mixing newly edited source
+  with an older uploaded project. A fresh subprocess avoids stale notebook
+  imports and resolves the engine imports from the extracted source.
+- **Alternative:** Upload individual files or reuse imported notebook modules.
+  Those approaches make it easier to test an incomplete or stale source version.
+- **Checkpoint:** The saved canary script and engine modules pass syntax
+  compilation. A temporary source bundle contains byte-identical copies of
+  the engine package, canary script, and supplied fixture. The canary has not
+  yet been executed, and no model correctness or performance is claimed.
+
+## D013 — Check the chunk boundary and one-token budget before real-model tests
+
+- **Date:** 5 December 2026
+- **Decision:** Next guide a focused synthetic case with 129 prompt tokens and
+  an output budget of one. Require two prefill forwards of lengths 128 and 1,
+  no early emission, and completion with no pending token or retained cache.
+- **Why:** The original two-token canary fits in one prefill chunk. It cannot
+  detect premature emission between chunks or incorrect final-chunk counting.
+  A one-token budget also exercises completion directly from prefill.
+- **Alternative:** Infer chunk behavior from the short canary or immediately
+  load the real model. Neither isolates these boundary conditions as clearly.
+- **Evidence:** The user supplied Colab output showing that
+  `python -m scripts.check_single_request` completed with return code zero.
+  Record the synthetic canary as passed based on that reported execution.
+  The notebook did not display the test's stdout, and no T4 model correctness
+  or performance follows from this synthetic result.
+- **Status:** The boundary test is being provided for the user to write and run;
+  it has not passed yet.
+
+## D014 — Keep the greedy oracle independent of the engine helpers
+
+- **Date:** 5 December 2026
+- **Decision:** Guide a small `benchmark/oracle.py` function that runs the
+  supplied target alone, with 128-token prefill chunks and one-token decode,
+  returning exactly the requested number of Python integer token IDs. It owns
+  its cache locally and does not import request state or model operations from
+  `engine`. Use evaluation mode and inference mode; do not stop at EOS.
+- **Why:** Real-model checks need an expected sequence computed outside the
+  engine path under test. Calling `prefill_chunk` or `decode_one` to obtain
+  expected outputs would reuse their bugs and weaken the comparison. The
+  prescribed chunking keeps the reference computation aligned with the rules.
+- **Alternative:** Use the engine itself or default `generate()` behavior as
+  the reference. The former is circular; the latter can introduce different
+  chunking or stopping behavior.
+- **Evidence:** The user supplied Colab output reporting chunk lengths
+  `[128, 1]`, emitted tokens `[5]`, and `Prefill boundary check passed.` The
+  saved boundary script checks no early emission, exact counters, completion
+  directly from prefill, and cache/pending-token cleanup. Record that synthetic
+  boundary case as passed based on the reported execution.
+- **Status:** The independent oracle and real-Qwen comparison are still to be
+  implemented and run. Synthetic success is not a numerical correctness result.
+
+## D015 — Validate real-model token equality before measuring speed
+
+- **Date:** 6 December 2026
+- **Decision:** After the independent oracle is written, compare its complete
+  token lists with the engine on the required T4 using the pinned Qwen model,
+  FP16, and SDPA. Share model weights but create separate request-local caches.
+  Keep this correctness check outside performance measurements.
+- **Why:** Synthetic scores verify control flow but cannot verify real attention
+  caches or floating-point token choices. Speed measurements become useful only
+  once the compared paths produce the required tokens.
+- **Alternative:** Start benchmarking the engine after the two synthetic checks.
+  That could measure a fast implementation with incorrect real-model outputs.
+- **Evidence:** The user reported a successful canary process and supplied the
+  boundary test's printed chunk lengths `[128, 1]`, output `[5]`, and pass line.
+  Both reported synthetic checks are complete. Real-model equality and speed
+  remain unverified; no expected token list is being invented.
+- **Next checkpoint:** The user writes `benchmark/oracle.py` in VS Code. A
+  separate comparison script and Colab T4 execution follow after review.
