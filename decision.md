@@ -157,3 +157,22 @@ silently rewriting its history. Planned checks are not passing checks.
 - **Checkpoint:** The user's saved state and prefill modules now pass Python
   syntax compilation after the indentation fix. Decode is being provided for
   the user to write. No real-model correctness or GPU performance is verified.
+
+## D011 — Check the real prefill/decode functions with synthetic model outputs first
+
+- **Date:** 5 December 2026
+- **Decision:** Guide a small executable check using the supplied canary scores,
+  a fake target, a length-only fake cache, and the actual prefill/decode functions.
+  Check emitted IDs, inputs supplied to each forward, cache progress, and final
+  cleanup. Use CPU tensors in the prepared Colab environment, where PyTorch is
+  installed, rather than install GPU dependencies on the Mac.
+- **Why:** The known outputs `[5, 2, 0, 7]` expose tie handling and continuation
+  after EOS. Checking model inputs also detects feeding the wrong pending token.
+  This isolates request bookkeeping before adding real-model numerical behavior.
+- **Alternative:** Start by loading Qwen and diagnosing every failure together.
+  That makes basic control-flow bugs harder to separate from model/runtime issues.
+- **Limit:** A fake cache only checks bookkeeping. Passing this check cannot
+  establish actual Qwen cache correctness, chunk-boundary correctness, or speed.
+- **Checkpoint:** The user's saved decode function now has the corrected phase
+  guard, model-call indentation, and `decode_one` name. Both modules pass syntax
+  compilation. The synthetic execution check is not yet written or run.
