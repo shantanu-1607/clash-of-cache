@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+*.py[cod]
+.DS_Store
+.env
+.env.*
+.cache/
+.ipynb_checkpoints/
+dist/
+public-inputs.json
+results/*
+!results/.gitkeep
+!results/practice.json
+!results/environment-t4.json
+!results/smoke-t4.json

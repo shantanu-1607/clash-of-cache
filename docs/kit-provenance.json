@@ -1,0 +1,19 @@
+{
+  "source_folder": "https://drive.google.com/drive/folders/1PzhE6ViXpt5qdrJzoOyM03WieIfsSERn",
+  "archive_sha256": "261bab7ce968ddb607a2e10bc9872bcbf781c4d7aec0d8b688c313e087ac7c93",
+  "files": {
+    "docs/participant-README.md": "a949acda7dc38be941970ab84135e63b9d3e81ee5d2d1e3c0266fab3c6bf939e",
+    "adapter-canary.json": "edac381c6179558ec648ed9e077d0b6f75c6362281f9b1d099fbda3da09b5647",
+    "benchmark/prepare_inputs.py": "62e1550860e43298197dd974767c52d7d0e57998f817a3528fc72abbd2e2783e",
+    "benchmark/requirements-t4.txt": "c0d38ceb0ee4fac8e79d51c5bcb7b7229f0759a9e7b4c1c72ecebc061aed07bb",
+    "benchmark/requirements.txt": "190c3242c433b6e93f7a1a06147bca1213a97d9c35e4a32d2d7341ddfcb3e233",
+    "benchmark/setup_t4.py": "f456b1f9ff89c6e451b40a620e7e9d88146ee908beaae84551baa83ca01315e2",
+    "notebooks/participant-colab.ipynb": "33e77dafb64110fa836a788df292aeb320d6120c8e576bb9c2ed474c83379f4c",
+    "evaluation.md": "be0413e11cfb4eb39369dde4f3c1694260201a33fa50186d9aff19b1270157ad",
+    "evaluation.pdf": "3cc5a843265b2de1a852fed758259669234dd4e231cb0215f79aac58fe15bf7e",
+    "problem-statement.md": "ad1c9324a5aaca46ab84466b6164cf32f4c1a0a3bdc791037304017cc3b45f4c",
+    "problem-statement.pdf": "49e7a23e918541441e0b49b4c740f613eeab0cf52c5b7bcd2d47bbd483fe815a",
+    "public-workloads.json": "b0c6577025b5a5e858e626c60bc3bfd7814a70ca28485657858c6a0f8b6f7b13",
+    "submission.py": "6ce0199523ff10f3ff054f0504ebe93f8d3f40bc1414603d999d20bdab926d8e"
+  }
+}
