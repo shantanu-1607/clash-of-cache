@@ -135,3 +135,25 @@ silently rewriting its history. Planned checks are not passing checks.
 - **Checkpoint:** The user demonstrated that the request-state module imports
   and initializes with the expected values. Prefill implementation and model
   correctness are still pending.
+
+## D010 — Decode one pending token per call
+
+- **Date:** 5 December 2026
+- **Decision:** Guide a separate decode function that consumes exactly the
+  pending output token with the request's existing cache, predicts and emits
+  one following token, and increments processed length by one. Reject calls
+  outside decode phase or without the required pending token and cache.
+- **Why:** Previously consumed tokens are already represented in the cache.
+  Feeding only the pending token preserves the intended prefix without
+  duplicating tokens. One output per call makes the cache lifecycle easy to
+  inspect and matches the initial target-only reference behavior.
+- **Termination:** Stop at the requested output count, including EOS as an
+  ordinary output token. Clear the request's cache and pending-token references
+  at completion because this implementation has no further work for it.
+- **Alternative:** Resend the full prompt/output prefix with its existing
+  cache, or add multi-token speculation immediately. The former duplicates
+  cached context; the latter requires verification and rollback logic we have
+  not implemented yet.
+- **Checkpoint:** The user's saved state and prefill modules now pass Python
+  syntax compilation after the indentation fix. Decode is being provided for
+  the user to write. No real-model correctness or GPU performance is verified.
