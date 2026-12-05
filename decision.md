@@ -1,0 +1,115 @@
+# Project decisions
+
+This is the running record of important project choices. Add an entry when a
+choice is made; explain the problem, decision, reason, alternatives, and evidence
+in plain language. If a choice changes, add a superseding entry instead of
+silently rewriting its history. Planned checks are not passing checks.
+
+## D001 — Work in the current workspace
+
+- **Date:** 5 December 2026
+- **Decision:** Keep source and new files in
+  `/Users/shantanusingh/Documents/ChatGPT/iicpc hackathon`.
+- **Why:** This is the workspace supplied for the current session. The existing
+  plan's Desktop path is stale; following it would split the project across two
+  locations.
+- **Alternative:** Move or duplicate the project to Desktop. There is no current
+  need to do that.
+- **Evidence:** The repository, scripts, and working Python environment are here.
+
+## D002 — Build and explain one verified milestone at a time
+
+- **Date:** 5 December 2026
+- **Decision:** Start with workflow preparation (Phase 0), then single-request
+  generation, an independent oracle, FIFO scheduling, and measured optimization.
+  Explain meaningful changes and their reasons as they happen.
+- **Why:** This follows the existing implementation plan and the requested
+  step-by-step learning style. A reliable correct implementation gives us a way
+  to detect whether a later speed improvement changes the answers.
+- **Alternative:** Begin with batching or speculative decoding. Those add cache
+  and numerical complexity before we have a trustworthy reference.
+- **Status:** Workflow preparation is the first milestone; inference and speedups
+  are not yet implemented or measured.
+
+## D003 — Preserve the working local Python environment
+
+- **Date:** 5 December 2026
+- **Decision:** Keep `.venv`; use `.venv/bin/python` for local commands.
+- **Why:** Direct execution and shell activation both resolve to this project's
+  Python 3.12.13 environment. Recreating it would not fix an observed problem.
+- **Alternative:** Recreate the environment as the old plan suggested. Its
+  assumption about a broken activation path does not hold in this workspace.
+- **Evidence:** Checked interpreter location, activation, installed Transformers
+  5.15.1, and the existing CPU environment check. This does not verify CUDA or T4.
+
+## D004 — Allow adapter edits without changing original provenance
+
+- **Date:** 5 December 2026
+- **Decision:** Continue verifying fixed organizer files against their original
+  SHA-256 hashes. Require `submission.py` to exist, but report whether its hash
+  matches the original stub instead of rejecting intentional edits.
+- **Why:** `submission.py` is the file we must implement. Treating every edit as
+  an integrity failure would prevent development. Keeping the original hash
+  preserves an honest record of what the organizers supplied.
+- **Alternative:** Replace the original hash or stop checking all files. Either
+  would weaken our ability to detect unintended changes to the supplied kit.
+- **Validation planned:** Accept a changed adapter, reject a missing adapter,
+  and reject changed or missing fixed artifacts in temporary test projects.
+
+## D005 — Extend the explicit Colab source bundle
+
+- **Date:** 5 December 2026
+- **Decision:** Add `engine/`, `tests/`, and `decision.md` to the existing source
+  archive policy. Keep collecting only named root files and supported source
+  file types inside approved directories.
+- **Why:** The current packager would omit the planned engine and its tests.
+  A successful run on the Mac is insufficient if Colab receives incomplete code.
+- **Alternative:** ZIP the entire workspace. That would include unrelated local
+  files and make the upload harder to reproduce.
+- **Validation planned:** Extract a bundle in a temporary directory, check its
+  contents, and exercise imports without relying on the original working folder.
+
+## D006 — Separate decisions from measured evidence
+
+- **Date:** 5 December 2026
+- **Decision:** Use this file for important choices and their reasons. Keep
+  experiment observations in `docs/experiment-log.md` when experiments start,
+  and actual machine-readable measurements under `results/`.
+- **Why:** A design choice, an observation, and a measured result serve different
+  purposes. Links between them will let us trace why a later choice was made.
+- **Alternative:** Mix all three into one growing log. That makes it easier to
+  mistake an expectation for a measured result.
+- **Current evidence limit:** No saved T4 environment or smoke-test evidence was
+  found in this workspace. No inference correctness or performance is claimed.
+
+## D007 — User writes the implementation, with guided checkpoints
+
+- **Date:** 5 December 2026
+- **Decision:** Provide code, commands, and plain-language explanations one
+  checkpoint at a time. The user writes and runs the implementation. Maintain
+  this decision log directly as requested.
+- **Why:** The user explicitly wants to code personally and understand each
+  important choice as it happens. Small checkpoints make errors easier to locate
+  and give the user an opportunity to inspect the output before continuing.
+- **Alternative:** Implement the engine automatically and explain it afterward.
+  That does not match the requested learning workflow.
+- **Status:** Existing setup edits were already present when this guidance
+  started. No engine implementation has been written during this checkpoint.
+
+## D008 — Define single-request state before model operations
+
+- **Date:** 5 December 2026
+- **Decision:** Start the implementation with a small request-state dataclass,
+  separating prompt progress, generated-token count, cache, and pending token.
+  Keep this first module independent of PyTorch; initially use it only for an
+  admitted single request. Add waiting/admission scheduling when FIFO begins.
+- **Why:** After emitting output token k, the cache contains the prompt and
+  outputs through k-1. Token k is pending consumption. Explicit fields make this
+  distinction visible before adding GPU forwards or multiple requests. Keeping
+  state independent of PyTorch lets us inspect it on the Mac.
+- **Alternative:** Put all state into local variables inside the adapter, or
+  introduce the complete multi-request scheduler immediately. Both make the
+  first cache lifecycle harder to follow.
+- **Validation planned:** Instantiate the state on the Mac, then check cursor,
+  cache length, and output count during the later single-request model loop.
+  The state module and model loop have not been implemented or verified yet.

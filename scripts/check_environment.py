@@ -9,6 +9,33 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 TARGET_REVISION = "8faed761d45a263340a0528343f099c05c9a4323"
+EDITABLE_ORGANIZER_FILES = {"submission.py"}
+
+
+def verify_kit(root: Path) -> dict:
+    """Check fixed artifacts; retain original hashes for the editable adapter."""
+    provenance = json.loads((root / "docs/kit-provenance.json").read_text())
+    changed = []
+    editable = {}
+    for name, original_sha in provenance["files"].items():
+        path = root / name
+        if not path.is_file():
+            changed.append(name)
+            continue
+        current_sha = hashlib.sha256(path.read_bytes()).hexdigest()
+        if name in EDITABLE_ORGANIZER_FILES:
+            editable[name] = {
+                "status": "unchanged" if current_sha == original_sha else "modified",
+                "original_sha256": original_sha,
+                "current_sha256": current_sha,
+            }
+        elif current_sha != original_sha:
+            changed.append(name)
+    if changed:
+        raise RuntimeError(f"Organizer files changed or missing: {changed}")
+    return {"kit_integrity": "passed",
+            "integrity_scope": "fixed organizer artifacts; editable files must exist",
+            "editable_organizer_files": editable}
 
 
 def main():
@@ -16,12 +43,7 @@ def main():
     parser.add_argument("--gpu", action="store_true")
     parser.add_argument("--out", type=Path)
     args = parser.parse_args()
-    provenance = json.loads((ROOT / "docs/kit-provenance.json").read_text())
-    changed = [name for name, sha in provenance["files"].items()
-               if not (ROOT / name).is_file()
-               or hashlib.sha256((ROOT / name).read_bytes()).hexdigest() != sha]
-    if changed:
-        raise RuntimeError(f"Organizer files changed or missing: {changed}")
+    integrity = verify_kit(ROOT)
     fixture = json.loads((ROOT / "adapter-canary.json").read_text())
     actual = [max(range(len(row)), key=row.__getitem__)
               for row in fixture["next_token_logits"]]
@@ -29,7 +51,7 @@ def main():
     assert len(actual) == fixture["request"]["output_tokens"]
     assert fixture["eos_id"] in actual[:-1]
     info = {"python": platform.python_version(), "platform": platform.platform(),
-            "kit_integrity": "passed", "synthetic_fixture": "passed",
+            **integrity, "synthetic_fixture": "passed",
             "target_revision": TARGET_REVISION, "gpu_verified": False}
     try:
         info["transformers"] = importlib.metadata.version("transformers")
