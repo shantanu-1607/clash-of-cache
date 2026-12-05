@@ -113,3 +113,25 @@ silently rewriting its history. Planned checks are not passing checks.
 - **Validation planned:** Instantiate the state on the Mac, then check cursor,
   cache length, and output count during the later single-request model loop.
   The state module and model loop have not been implemented or verified yet.
+
+## D009 — Start prefill with ordinary cached forwards in 128-token chunks
+
+- **Date:** 5 December 2026
+- **Decision:** Guide implementation of one prefill chunk per function call,
+  capped at 128 tokens, using the supplied target model and its returned cache.
+  Emit the first output only after the entire prompt is consumed. Use the normal
+  logits output initially, without batching or projection optimizations.
+- **Why:** This follows the prescribed reference chunking and exposes every
+  state transition. Direct forwards give us explicit output-budget control,
+  including the rule that EOS must not stop generation early. Starting with the
+  normal forward path keeps optimization changes separate from correctness.
+- **Alternative:** Use `generate()`, process the whole prompt in one forward,
+  or start with optimized logits projection. These introduce behavior or
+  computation-shape differences before we have a verified reference.
+- **Evidence:** Inspected the installed Transformers 5.15.1 Qwen2 forward:
+  it accepts `past_key_values` and `use_cache`, returns `past_key_values`, and
+  derives default positions from the existing cache length for this unpadded
+  single-request path. This is interface inspection, not GPU validation.
+- **Checkpoint:** The user demonstrated that the request-state module imports
+  and initializes with the expected values. Prefill implementation and model
+  correctness are still pending.
