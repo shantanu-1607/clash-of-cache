@@ -273,3 +273,24 @@ silently rewriting its history. Planned checks are not passing checks.
 - **Checkpoint:** The saved oracle and engine helpers pass syntax compilation.
   No real-model comparison has run yet. The user remains responsible for
   writing the comparison implementation; this entry records the chosen design.
+
+## D017 — Resolve local PyTorch imports separately from the CUDA runtime
+
+- **Date:** 6 December 2026
+- **Decision:** Guide installation of the macOS PyTorch package into the existing
+  `.venv` to support editor import resolution and CPU checks. Select that same
+  interpreter in VS Code. Keep the prescribed CUDA dependency files and T4
+  execution requirements intact; the full comparison still runs in Colab.
+- **Why:** Local inspection confirms that `.venv` has no `torch` package. A
+  selected interpreter cannot resolve a package that is absent from its own
+  environment. A local Mac installation addresses this without trying to run
+  the CUDA-only comparison on the Mac or hiding editor diagnostics.
+- **Alternative:** Leave the local warning while using Colab for every import
+  and execution check. That was acceptable earlier, but the user now wants
+  the import underline resolved. Suppressing the warning would not supply
+  the missing package.
+- **Evidence:** The saved comparison script passes syntax compilation but has
+  `sys.excecutable` and two `from_pretained` typos that would fail at runtime.
+  Its `tokennizer` variable is spelled consistently and is not a runtime bug.
+- **Status:** No source or dependency installation was performed during review.
+  The user will make the code corrections and run the local installation.
