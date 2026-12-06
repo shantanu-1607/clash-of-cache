@@ -294,3 +294,59 @@ silently rewriting its history. Planned checks are not passing checks.
   Its `tokennizer` variable is spelled consistently and is not a runtime bug.
 - **Status:** No source or dependency installation was performed during review.
   The user will make the code corrections and run the local installation.
+- **Checkpoint — 6 December 2026:** The user's saved comparison script now uses
+  `sys.executable`, `from_pretrained`, and the consistent name `tokenizer`.
+  Local PyTorch 2.15.0 is installed in `.venv`; both synthetic scripts were
+  independently rerun on CPU and exited successfully with the expected outputs.
+  A temporary archive check confirms that the current oracle, engine helpers,
+  and comparison script are bundled byte-for-byte. This local PyTorch version
+  is only for Mac development; Colab still requires the organizer's pinned
+  CUDA environment. Real-Qwen comparison remains pending.
+
+## D018 — Preserve the first real-Qwen result and broaden correctness coverage
+
+- **Date:** 6 December 2026
+- **Decision:** Retain the first single-request evidence JSON and next expand
+  real-model comparisons across prompt/chunk boundaries and output budgets
+  before implementing multi-request FIFO scheduling or timing optimizations.
+- **Why:** Agreement on one short prompt exercises real model loading, cached
+  decode, token emission, and final cleanup. It does not exercise multi-chunk
+  real prefills, long decode sequences, or multiple-request cache isolation.
+- **Reported evidence:** The user supplied a successful Colab run on Tesla T4,
+  Python 3.13.16, Torch 2.12.0+cu126, TorchVision 0.27.0+cu126, CUDA 12.6, and
+  Transformers 5.15.1. The required revision and kit integrity checks passed.
+  Oracle and engine both emitted `[40858, 13, 279, 6722]`; the script printed
+  `Real-Qwen single-request comparison passed.`
+- **Retention:** Colab saved `results/qwen-single-request.json`. At this
+  checkpoint that file is not present in the local `results/` directory.
+  Preserve the downloaded JSON before the runtime disappears. The supplied
+  output does not record the source commit or a performance measurement.
+- **Limit:** This is one reported real-model correctness case, not a complete
+  correctness suite, baseline benchmark, or hidden-workload guarantee.
+- **API cleanup:** Guide changing the comparison loader's deprecated
+  `torch_dtype=torch.float16` argument to `dtype=torch.float16`. The installed
+  Transformers source supports both and warns on the old spelling; the chosen
+  precision remains FP16. No Python source was edited during this checkpoint.
+
+## D019 — Run a small correctness matrix with fresh caches and one loaded target
+
+- **Date:** 6 December 2026
+- **Decision:** Guide a new `scripts/check_qwen_cases.py` diagnostic covering
+  prompt lengths 1, 127, 128, 129, and 768, each with output budgets 1, 2, and
+  64. Construct exact-length prompts by repeating and slicing a fixed tokenized
+  sentence. Load the target once, but create new oracle and engine caches for
+  every case. Save all completed cases to `results/qwen-cases.json`, updating
+  the file before rejecting a completed failing comparison.
+- **Why:** The selected lengths cover the minimum, both sides of the initial
+  chunk boundary, and the maximum prompt size. The budgets exercise direct
+  completion from prefill, one decode, and the longest required output sequence.
+  Reusing immutable weights avoids repeated loading without reusing request
+  context. A separate output file preserves the first successful short run.
+- **Alternative:** Manually edit and rerun the short test for each case. That
+  requires repeated loading and makes case coverage and result retention harder
+  to audit. This matrix is an initial expansion, not every planned stress case.
+- **Evidence:** The local `results/qwen-single-request.json` now exists and was
+  inspected. It records the required model revision, FP16, SDPA, output budget
+  four, equal lists `[40858, 13, 279, 6722]`, and `exact_match: true`.
+- **Status:** The matrix script is being provided for the user to write. No
+  matrix case has run yet; no timing or multi-request behavior is being claimed.
