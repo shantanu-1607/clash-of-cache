@@ -254,3 +254,22 @@ silently rewriting its history. Planned checks are not passing checks.
   remain unverified; no expected token list is being invented.
 - **Next checkpoint:** The user writes `benchmark/oracle.py` in VS Code. A
   separate comparison script and Colab T4 execution follow after review.
+
+## D016 — Start real-model comparison with one short request and retain token lists
+
+- **Date:** 6 December 2026
+- **Decision:** Guide a standalone comparison script that verifies the required
+  GPU environment, loads the pinned target in FP16 with SDPA, runs the oracle
+  and engine separately on one short tokenized prompt, and saves both output
+  lists plus model settings to `results/qwen-single-request.json` before
+  checking equality. Bound engine calls using the prescribed chunk size and
+  requested output count. Add larger cases after this first run passes.
+- **Why:** One small case makes model-loading and cache issues easier to
+  diagnose. Saving actual IDs preserves evidence for investigating a mismatch;
+  readable generated text alone could hide token-level differences.
+- **Alternative:** Begin with a large test matrix or only print decoded text.
+  The former increases the first debugging task; the latter cannot establish
+  exact token equality or preserve both paths' results.
+- **Checkpoint:** The saved oracle and engine helpers pass syntax compilation.
+  No real-model comparison has run yet. The user remains responsible for
+  writing the comparison implementation; this entry records the chosen design.
