@@ -72,6 +72,7 @@ def compare_case(context,prompt_ids, output_budget, request_id):
     }
 
 def main():
+    #running the gpu env check
     subprocess.run(
         [
             sys.executable,

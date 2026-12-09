@@ -350,3 +350,54 @@ silently rewriting its history. Planned checks are not passing checks.
   four, equal lists `[40858, 13, 279, 6722]`, and `exact_match: true`.
 - **Status:** The matrix script is being provided for the user to write. No
   matrix case has run yet; no timing or multi-request behavior is being claimed.
+- **Checkpoint — 6 December 2026:** The user's saved matrix script was reviewed.
+  Syntax compilation and local module import pass. The source packager includes
+  the current script byte-for-byte. Its singular `cache_length_ok` variable is
+  used consistently. No correction is needed from this review; all 15 real-Qwen
+  cases still require Colab execution.
+- **Environment preflight — 6 December 2026:** The user's attempted matrix run
+  stopped before model loading because Colab had Torch 2.14.1+cu130 rather
+  than the required 2.12.0+cu126. No matrix case ran, so this is not a token
+  mismatch. Restore dependencies with the original `benchmark/setup_t4.py`
+  installer and rerun the matrix in a fresh subprocess. Preserve the version
+  checks and organizer requirement files.
+- **Passed checkpoint — 6 December 2026:** Inspected the downloaded
+  `qwen-cases.json` and copied an identical file to local `results/`. All 15
+  selected length/budget combinations are present exactly once. Every case
+  records matching token IDs, the requested token count, valid state checks,
+  and a pass. Model revision, FP16, SDPA, and Tesla T4 metadata match the
+  required settings. This completes the initial selected single-request
+  matrix; it is not multi-request correctness or performance evidence.
+
+## D020 — Build the FIFO reference scheduler around the verified model helpers
+
+- **Date:** 6 December 2026
+- **Decision:** Guide `engine/fifo.py` with an arrival-ordered deque of waiting
+  requests and an admission-ordered active list. Admit only at step entry up
+  to `context.max_active`. Snapshot existing decoders, advance each once, then
+  process one chunk for the oldest unfinished prefill. Remove completed work.
+  Preserve work across calls and continue when arrivals are empty.
+- **Why:** This follows the prescribed reference order while reusing the
+  single-request model operations already checked on T4. Snapshotting decoders
+  prevents a newly prefilling request from also decoding in the same step.
+  Waiting requests have no inference cache; every admitted request owns its
+  own state and cache.
+- **Alternative:** Generate a whole answer before servicing another request,
+  decode newly prefilling work immediately, or start with batching. Those
+  change the reference scheduling policy and complicate initial validation.
+- **Admission clarification:** The supplied prose does not specify whether
+  freed slots refill during a step. Admission at the next step entry is our
+  provisional convention, as planned. Check any available organizer reference
+  or clarification before freezing comparative performance evidence.
+- **Status:** The FIFO class is being provided for the user to implement.
+  Its scheduling order, queue limit, and interleaved cache behavior still need
+  dedicated tests. No FIFO speed result or final adapter is implemented yet.
+
+## D021 — Use the Desktop checkout
+
+- **Decision:** Continue work in `~/Desktop/iicpc hackathon`. This supersedes
+  D001's workspace location.
+- **Why:** The user designated the Desktop checkout as the project location
+  and asked to keep project directories out of ChatGPT and Codex folders.
+- **Verification:** The Desktop checkout received the newer Git history,
+  local edits, and both Qwen result files. Both CPU checks passed there.
