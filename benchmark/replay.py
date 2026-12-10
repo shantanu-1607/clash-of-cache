@@ -127,27 +127,29 @@ def _prepare_requests(
         rid = raw.get("request_id")
         if type(rid) is not str or not rid:
             raise ValueError(f"Request at index {idx} must have a non-empty str request_id.")
-            if rid in seen_ids:
-                raise ValueError(f"Duplicate request_id in replay: {rid!r}")
-            seen_ids.add(rid)
+        if rid in seen_ids:
+            raise ValueError(f"Duplicate request_id in replay: {rid!r}")
+        seen_ids.add(rid)
 
-            arrival_ms = _as_finite_nonneg_float(raw["arrival_ms"], f"arrival_ms[{rid}]")
+        arrival_ms = _as_finite_nonneg_float(raw["arrival_ms"], f"arrival_ms[{rid}]")
 
-            prompt_ids = list[int] = []
-            for tok in rae["prompt_ids"]:
-                if type(tok) is not int or tok < 0:
-                    raise ValueError(f"prompt_ids[{rid}] must contain non-negative ints, got {tok!r}.")
-
-                prompt_ids.append(tok)
-            if not prompt_ids:
-                raise ValueError(f"Request {rid!r} has an empty prompt_ids list.")
-
-            output_tokens = raw["output_tokens"]
-            if type(output_tokens) is not int or output_tokens < 1:
+        prompt_ids: list[int] = []
+        for tok in raw["prompt_ids"]:
+            if type(tok) is not int or tok < 0:
                 raise ValueError(
-                    f"output_tokens[{rid}] must be an integer >= 1, got {output_tokens!r}."
+                    f"prompt_ids[{rid}] must contain non-negative ints, got {tok!r}."
                 )
-            steady = bool(raw.get("steady", False))
+            prompt_ids.append(tok)
+        if not prompt_ids:
+            raise ValueError(f"Request {rid!r} has an empty prompt_ids list.")
+
+        output_tokens = raw["output_tokens"]
+        if type(output_tokens) is not int or output_tokens < 1:
+            raise ValueError(
+                f"output_tokens[{rid}] must be an integer >= 1, got {output_tokens!r}."
+            )
+
+        steady = bool(raw.get("steady", False))
         prepared = _PreparedRequest(
             request_id=rid,
             fixture_index=idx,
