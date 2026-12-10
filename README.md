@@ -1,4 +1,4 @@
-# Drafts on Two Clocks
+# Clash of Cache
 
 Single-T4 inference scheduling challenge using the pinned Qwen2.5-1.5B base model.
 Current stage: environment setup. `submission.py` is the unchanged organizer stub;

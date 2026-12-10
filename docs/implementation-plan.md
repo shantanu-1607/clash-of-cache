@@ -2,9 +2,9 @@
 
 Prepared: 5 December 2026
 
-Project folder: `/Users/shantanusingh/Desktop/iicpc hackathon`
+Project folder: `/Users/shantanusingh/Desktop/clash-of-cache`
 
-Repository: <https://github.com/shantanu-1607/drafts-on-two-clocks>
+Repository: <https://github.com/shantanu-1607/clash-of-cache>
 
 Starting checkpoint: `6c5717f` — `Set up hackathon environment and Colab validation`
 

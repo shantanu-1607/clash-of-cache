@@ -401,3 +401,9 @@ silently rewriting its history. Planned checks are not passing checks.
   and asked to keep project directories out of ChatGPT and Codex folders.
 - **Verification:** The Desktop checkout received the newer Git history,
   local edits, and both Qwen result files. Both CPU checks passed there.
+
+## D022 — Rename the project Clash of Cache
+
+- **Decision:** Use `clash-of-cache` for the GitHub repository and Desktop
+  folder. Keep the Colab ZIP and extraction names to preserve the existing
+  upload workflow. This supersedes the folder name in D021.
