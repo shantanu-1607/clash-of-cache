@@ -407,3 +407,32 @@ silently rewriting its history. Planned checks are not passing checks.
 - **Decision:** Use `clash-of-cache` for the GitHub repository and Desktop
   folder. Keep the Colab ZIP and extraction names to preserve the existing
   upload workflow. This supersedes the folder name in D021.
+
+## D023 — Build the replay driver with injectable clock, strict emit guards, and retained failures
+
+- **Date:** 16 December 2026
+- **Decision:** Implement `benchmark/replay.py` around a `(scheduled_arrival_ms, fixture_index)`
+  min-heap, an idle-only wait loop that re-reads the actual post-wake clock without
+  backdating, a strict `in_step` callback gate enforcing types, delivered IDs, budgets,
+  and the 8-commits-per-step cap, a one-shot 4th-token Pressure trigger that queues
+  delayed requests for the next step boundary, a main-thread `SIGALRM` watchdog when
+  running against wall-clock time, and explicit `run_warmup` / `run_measured_replay`
+  wrappers that reset peak memory after warmup and before constructing the fresh engine.
+  Catch timeouts and runtime/callback exceptions into `{"status": "timeout" | "error", ...}`
+  trial dicts compatible with `benchmark/metrics.py`.
+- **Why:** Releasing requests dynamically by elapsed time prevents engines from peeking at
+  future arrivals, while keeping `steady` labels private inside the driver. Separating
+  `MemoryTracker` and injecting `clock_ns` / `sleep_fn` lets deterministic CPU unit tests
+  verify early wakeups, Pressure triggering, and deadlines in milliseconds without GPU time.
+  Retaining failed trials prevents one timeout or crash from aborting a multi-trial sweep.
+- **Alternative:** Sleep unconditionally between steps, pass all arrivals at `t=0`, or let
+  trial exceptions abort the driver. Those either waste GPU time, break causality, or lose
+  required failure records.
+- **Evidence:** Removed an accidental `@installed pyrefly` line from `tests/__init__.py` so
+  package imports succeed. Verified `run_measured_replay` warmup-reset-engine-read event
+  ordering (`['make_engine', 'reset_peak', 'make_engine', 'read_peak']`) on CPU, kept
+  all 11 existing `test_fifo` and `test_metrics` tests passing, and passed the first 3
+  fake-clock tests in `tests/test_replay.py` (`Ran 3 tests in 0.000s`).
+- **Next:** Finish the remaining `tests/test_replay.py` cases (callback violations,
+  watchdog timeout, warmup isolation, and full `FifoEngine` + `metrics.py` integration),
+  then implement `benchmark/practice.py` to capture the first T4 baseline.
