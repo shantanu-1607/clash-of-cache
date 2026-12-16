@@ -420,4 +420,75 @@ def run_replay(
             "peak_allocated_mib": _safe_read_peak_mib(tracker) if tracker_reset else None,
         }
     finally:
-        engine = None       
+        engine = None     
+
+
+def run_warmup(
+    engine_factory: Callable[[], Any],
+    *,
+    device: str = "cpu",
+    deadline_s: float = DEFAULT_DEADLINE_S,
+    clock_ns: Callable[[], int] | None = None,
+    sleep_fn: Callable[[float], None] | None = None,
+    use_watchdog: bool = True,
+) -> dict[str, Any]:
+    """Run the prescribed two-request warmup and ensure device work finishes."""
+    result = run_replay(
+        engine_factory,
+        make_warmup_requests(),
+        family="burst",
+        deadline_s=deadline_s,
+        clock_ns=clock_ns,
+        sleep_fn=sleep_fn,
+        use_watchdog=use_watchdog,
+        memory_tracker=None,
+    )
+    if result.get("status", "ok") != "ok" or result.get("error"):
+        raise ReplayError(f"Warmup failed: {result.get('error')}")
+    if (
+        len(result["token_ids"].get("warmup-0", [])) != 3
+        or len(result["token_ids"].get("warmup-1", [])) != 3
+    ):
+        raise ReplayError("Warmup emitted an unexpected number of tokens.")
+
+    if str(device).startswith("cuda") and torch.cuda.is_available():
+        torch.cuda.synchronize()
+    return result
+
+
+def run_measured_replay(
+    engine_factory: Callable[[], Any],
+    requests: Sequence[Mapping[str, Any]],
+    family: str,
+    *,
+    device: str = "cpu",
+    deadline_s: float = DEFAULT_DEADLINE_S,
+    clock_ns: Callable[[], int] | None = None,
+    sleep_fn: Callable[[float], None] | None = None,
+    use_watchdog: bool = True,
+    memory_tracker: MemoryTracker | None = None,
+    skip_warmup: bool = False,
+) -> dict[str, Any]:
+    """Run prescribed warmup (unless skipped), reset peak memory, and execute replay."""
+    if not skip_warmup:
+        run_warmup(
+            engine_factory,
+            device=device,
+            deadline_s=deadline_s,
+            clock_ns=clock_ns,
+            sleep_fn=sleep_fn,
+            use_watchdog=use_watchdog,
+        )
+
+    tracker = default_memory_tracker(device) if memory_tracker is None else memory_tracker
+    return run_replay(
+        engine_factory,
+        requests,
+        family=family,
+        deadline_s=deadline_s,
+        clock_ns=clock_ns,
+        sleep_fn=sleep_fn,
+        use_watchdog=use_watchdog,
+        memory_tracker=tracker,
+    )
+
