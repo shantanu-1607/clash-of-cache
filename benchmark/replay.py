@@ -174,4 +174,250 @@ def _prepare_requests(
 
     return initial, held
 
-            
+
+class _SignalWatchdog:
+    """Interrupt blocking main-thread step/sleep calls after deadline_s."""
+
+    def __init__(self, deadline_s: float, enabled: bool) -> None:
+        self.deadline_s = deadline_s
+        self.enabled = (
+            enabled
+            and hasattr(signal, "SIGALRM")
+            and hasattr(signal, "setitimer")
+            and threading.current_thread() is threading.main_thread()
+        )
+        self._old_handler: Any = None
+
+    
+    def __enter__(self) -> _SignalWatchdog:
+        if not self.enabled:
+            return self
+
+        def _handle_timeout(_signum: int, _frame: Any) -> None:
+            raise ReplayTimeoutError(
+                f"Replay watchdog triggered after {self.deadline_s:.3f}s deadline."
+            )
+
+        self._old_handler = signal.getsignal(signal.SIGALRM)
+        signal.signal(signal.SIGALRM, _handle_timeout)
+        signal.setitimer(signal.ITIMER_REAL, self.deadline_s)
+        return self
+
+    def __exit__(self, _exc_type: Any, _exc: Any, _tb: Any) -> None:
+        if not self.enabled:
+            return
+        signal.setitimer(signal.ITIMER_REAL, 0.0)
+        signal.signal(signal.SIGALRM, self._old_handler)
+
+
+def _safe_read_peak_mib(tracker: MemoryTracker) -> float | None:
+    try:
+        value = float(tracker.read_peak_mib())
+    except Exception:
+        return None
+    if not math.isfinite(value) or value < 0.0:
+        return None
+    return value
+
+
+def run_replay(
+    engine_factory: Callable[[], Any],
+    requests: Sequence[Mapping[str, Any]],
+    family: str,
+    *,
+    deadline_s: float = DEFAULT_DEADLINE_S,
+    clock_ns: Callable[[], int] | None = None,
+    sleep_fn: Callable[[float], None] | None = None,
+    use_watchdog: bool = True,
+    memory_tracker: MemoryTracker | None = None,
+) -> dict[str, Any]:
+    """Execute one timed replay of requests against a fresh engine instance."""
+    checked_family = _validate_family(family)
+    deadline_val = _as_finite_nonneg_float(deadline_s, "deadline_s")
+    if deadline_val <= 0.0:
+        raise ValueError(f"deadline_s must be > 0, got {deadline_s!r}.")
+    deadline_ms = deadline_val * 1000.0
+
+    initial, held_pressure = _prepare_requests(requests, checked_family)
+    steady_ids = {req.request_id for req in initial} if checked_family == "pressure" else set()
+
+    clock = time.perf_counter_ns if clock_ns is None else clock_ns
+    sleeper = time.sleep if sleep_fn is None else sleep_fn
+    tracker = _NullMemoryTracker() if memory_tracker is None else memory_tracker
+    watchdog_enabled = use_watchdog and clock is time.perf_counter_ns
+
+    scheduled_heap: list[tuple[float, int, _PreparedRequest]] = [
+        (req.arrival_ms, req.fixture_index, req) for req in initial
+    ]
+    heapq.heapify(scheduled_heap)
+
+    budgets: dict[str, int] = {}
+    token_ids: dict[str, list[int]] = {}
+    scheduled_arrival_ms: dict[str, float] = {
+        req.request_id: req.arrival_ms for req in initial
+    }
+    commit_ms: dict[str, list[float]] = {}
+
+    unfinished = 0
+    trigger_ms: float | None = None
+    in_step = False
+    step_commits: dict[str, int] = {}
+    engine: Any = None
+    tracker_reset = False
+
+    def elapsed_ms(start_ns: int) -> float:
+        return (clock() - start_ns) / 1_000_000.0
+
+    def check_deadline(now_ms: float) -> None:
+        if now_ms > deadline_ms:
+            raise ReplayTimeoutError(
+                f"Replay exceeded {deadline_ms:.3f} ms deadline (elapsed {now_ms:.3f} ms)."
+            )
+
+    try:
+        with _SignalWatchdog(deadline_val, enabled=watchdog_enabled):
+            tracker.reset_peak()
+            tracker_reset = True
+            engine = engine_factory()
+            start_ns = clock()
+
+            def emit(request_id: str, token_id: int) -> None:
+                nonlocal trigger_ms, unfinished
+
+                if not in_step:
+                    raise CallbackViolationError(
+                        "emit() called outside engine.step() execution."
+                    )
+                if type(request_id) is not str:
+                    raise CallbackViolationError(
+                        f"emit() request_id must be str, got {type(request_id).__name__}."
+                    )
+                if type(token_id) is not int or token_id < 0:
+                    raise CallbackViolationError(
+                        f"emit() token_id must be a non-negative Python int, got {token_id!r}."
+                    )
+                if request_id not in budgets:
+                    raise CallbackViolationError(
+                        f"emit() received unknown or undelivered request_id {request_id!r}."
+                    )
+
+                step_count = step_commits.get(request_id, 0) + 1
+                if step_count > MAX_COMMITS_PER_STEP:
+                    raise CallbackViolationError(
+                        f"Request {request_id!r} exceeded {MAX_COMMITS_PER_STEP} commits in one step."
+                    )
+                step_commits[request_id] = step_count
+
+                emitted_list = token_ids[request_id]
+                if len(emitted_list) >= budgets[request_id]:
+                    raise CallbackViolationError(
+                        f"Request {request_id!r} emitted more than its {budgets[request_id]} budget."
+                    )
+
+                ts_ms = elapsed_ms(start_ns)
+                check_deadline(ts_ms)
+                emitted_list.append(token_id)
+                commit_ms[request_id].append(ts_ms)
+
+                if len(emitted_list) == budgets[request_id]:
+                    unfinished -= 1
+
+                if (
+                    checked_family == "pressure"
+                    and trigger_ms is None
+                    and request_id in steady_ids
+                    and len(emitted_list) == 4
+                ):
+                    trigger_ms = ts_ms
+                    for delayed in held_pressure:
+                        abs_ms = trigger_ms + delayed.arrival_ms
+                        scheduled_arrival_ms[delayed.request_id] = abs_ms
+                        heapq.heappush(
+                            scheduled_heap,
+                            (abs_ms, delayed.fixture_index, delayed),
+                        )
+                    held_pressure.clear()
+
+            while True:
+                now_ms = elapsed_ms(start_ns)
+                check_deadline(now_ms)
+
+                # Wait only when no delivered work exists and future releases are pending.
+                stalled_waits = 0
+                while unfinished == 0 and scheduled_heap and now_ms < scheduled_heap[0][0]:
+                    target_ms = scheduled_heap[0][0]
+                    wait_until_ms = min(target_ms, deadline_ms)
+                    sleep_s = (wait_until_ms - now_ms) / 1000.0
+                    if sleep_s > 0.0:
+                        sleeper(sleep_s)
+                    after_ms = elapsed_ms(start_ns)
+                    if after_ms < now_ms:
+                        raise ReplayError(
+                            f"Replay clock moved backwards: {now_ms:.3f} -> {after_ms:.3f} ms."
+                        )
+                    if after_ms == now_ms and sleep_s > 0.0:
+                        stalled_waits += 1
+                        if stalled_waits > 100:
+                            raise ReplayError(
+                                "Sleep function did not advance clock while waiting for release."
+                            )
+                    else:
+                        stalled_waits = 0
+                    now_ms = after_ms
+                    check_deadline(now_ms)
+                    if target_ms > deadline_ms and now_ms >= deadline_ms:
+                        raise ReplayTimeoutError(
+                            f"Next release at {target_ms:.3f} ms exceeds {deadline_ms:.3f} ms deadline."
+                        )
+
+                due_arrivals: list[dict[str, Any]] = []
+                while scheduled_heap and scheduled_heap[0][0] <= now_ms:
+                    sched_ms, _fidx, req = heapq.heappop(scheduled_heap)
+                    budgets[req.request_id] = req.output_tokens
+                    token_ids[req.request_id] = []
+                    commit_ms[req.request_id] = []
+                    unfinished += 1
+                    due_arrivals.append(req.to_engine_payload(sched_ms))
+
+                if not due_arrivals and unfinished == 0:
+                    if scheduled_heap:
+                        continue
+                    if held_pressure:
+                        raise ReplayError(
+                            "Pressure replay completed steady work without triggering delayed requests."
+                        )
+                    break
+
+                step_commits.clear()
+                in_step = True
+                try:
+                    engine.step(due_arrivals, emit)
+                finally:
+                    in_step = False
+
+                check_deadline(elapsed_ms(start_ns))
+
+                if unfinished == 0 and not scheduled_heap and not held_pressure:
+                    break
+
+        peak_mib = tracker.read_peak_mib() if tracker_reset else 0.0
+        return {
+            "peak_allocated_mib": float(peak_mib),
+            "token_ids": token_ids,
+            "scheduled_arrival_ms": scheduled_arrival_ms,
+            "commit_ms": commit_ms,
+        }
+    except ReplayTimeoutError as exc:
+        return {
+            "status": "timeout",
+            "error": str(exc),
+            "peak_allocated_mib": _safe_read_peak_mib(tracker) if tracker_reset else None,
+        }
+    except Exception as exc:
+        return {
+            "status": "error",
+            "error": f"{type(exc).__name__}: {exc}",
+            "peak_allocated_mib": _safe_read_peak_mib(tracker) if tracker_reset else None,
+        }
+    finally:
+        engine = None       
