@@ -33,6 +33,7 @@ from benchmark.replay import (
 )
 from engine.fifo import FifoEngine
 from scripts.check_environment import TARGET_REVISION
+from scripts.package_project import source_revision
 
 ROOT = Path(__file__).resolve().parents[1]
 MODEL_ID = "Qwen/Qwen2.5-1.5B"
@@ -45,27 +46,6 @@ def _package_version(name: str) -> str | None:
         return importlib.metadata.version(name)
     except importlib.metadata.PackageNotFoundError:
         return None
-
-
-def _git_metadata(root: Path) -> dict[str, Any]:
-    try:
-        sha = subprocess.run(
-            ["git", "rev-parse", "HEAD"],
-            cwd=root,
-            capture_output=True,
-            text=True,
-            check=True,
-        ).stdout.strip()
-        dirty_out = subprocess.run(
-            ["git", "status", "--porcelain"],
-            cwd=root,
-            capture_output=True,
-            text=True,
-            check=True,
-        ).stdout.strip()
-        return {"git_commit": sha, "git_dirty": bool(dirty_out)}
-    except Exception:
-        return {"git_commit": None, "git_dirty": None}
 
 
 def collect_environment_metadata(
@@ -95,7 +75,7 @@ def collect_environment_metadata(
         "dtype": str(dtype_val) if dtype_val is not None else None,
         "attention": attention,
     }
-    info.update(_git_metadata(root))
+    info.update(source_revision(root))
     return info
 
 
@@ -521,10 +501,14 @@ def _all_exact(report: Mapping[str, Any]) -> bool:
     )
 
 
+def _is_final_output(path: Path) -> bool:
+    return path.resolve() == (ROOT / "results/practice.json").resolve()
+
+
 def _validate_output_options(args) -> None:
     if args.trials < 1 or not math.isfinite(args.deadline_s) or args.deadline_s <= 0:
         raise ValueError("Trials and the finite deadline must be positive.")
-    if args.out.resolve() != (ROOT / "results/practice.json").resolve():
+    if not _is_final_output(args.out):
         return
     if (
         set(args.variants) != set(DEFAULT_VARIANTS)
@@ -557,6 +541,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         inputs_data = load_json(args.inputs)
         for family in args.workloads:
             validate_workload(family, inputs_data[family])
+        if _is_final_output(args.out):
+            revision = source_revision(ROOT)
+            if not revision["git_commit"] or revision["git_dirty"] is not False:
+                raise ValueError("Final evidence requires a known, clean source revision.")
         if not args.skip_env_check:
             if args.device not in ("cuda", "cuda:0"):
                 raise ValueError("Official practice requires the single CUDA device.")
