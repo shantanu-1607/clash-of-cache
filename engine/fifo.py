@@ -3,7 +3,7 @@ from collections import deque
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from engine.model_ops import decode_one, prefill_chunk
+from engine.model_ops import PREFILL_CHUNK_SIZE, decode_one, prefill_chunk
 from engine.state import RequestState
 
 if TYPE_CHECKING:
@@ -13,10 +13,12 @@ if TYPE_CHECKING:
 class FifoEngine:
     """Target-only FIFO reference scheduler up to context.max_active requests."""
 
-    def __init__(self, context: Context) -> None:
+    def __init__(self, context: Context, *, reduce_intermediate_logits: bool = False) -> None:
         if context.max_active < 1:
             raise ValueError("context.max_active must be at least 1.")
         self.context = context
+        self.reduce_intermediate_logits = reduce_intermediate_logits
+        self.prefill_counts = {"intermediate_chunks": 0, "projected_prompt_positions": 0}
         self.waiting: deque[RequestState] = deque()
         self.active: list[RequestState] = []
 
@@ -60,7 +62,17 @@ class FifoEngine:
             None,
         )
         if prefill_target is not None:
-            prefill_chunk(prefill_target, self.context, emit)
+            remaining = len(prefill_target.prompt_ids) - prefill_target.prompt_cursor
+            intermediate = remaining > PREFILL_CHUNK_SIZE
+            prefill_chunk(
+                prefill_target, self.context, emit,
+                reduce_intermediate_logits=self.reduce_intermediate_logits,
+            )
+            self.prefill_counts["intermediate_chunks"] += int(intermediate)
+            self.prefill_counts["projected_prompt_positions"] += (
+                1 if intermediate and self.reduce_intermediate_logits
+                else min(remaining, PREFILL_CHUNK_SIZE)
+            )
 
         # 5. Retire completed requests to free slots for the next step's admission.
         self.active = [state for state in self.active if state.phase != "done"]

@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Callable, Literal, Protocol, TypedDict
 
+from engine.fifo import FifoEngine
+
 if TYPE_CHECKING:
     from transformers import Qwen2ForCausalLM
 
@@ -26,4 +28,6 @@ class Context(Protocol):
 
 def make_engine(context: Context, variant: Literal["optimized", "ablation"]) -> Engine:
     """Use context.target, context.device, context.eos_id and context.max_active."""
-    raise NotImplementedError("Implement the optimized and ablation variants.")
+    if variant not in ("optimized", "ablation"):
+        raise ValueError(f"Unsupported variant: {variant!r}")
+    return FifoEngine(context, reduce_intermediate_logits=variant == "optimized")
