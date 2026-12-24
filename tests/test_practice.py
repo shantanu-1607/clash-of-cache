@@ -5,9 +5,13 @@ import time
 import unittest
 from unittest.mock import patch
 
-from benchmark.practice import load_json, main, run_practice_suite, supervise_practice, validate_workload
+from benchmark.practice import (
+    _build_engine_factory, load_json, main, run_practice_suite, supervise_practice,
+    validate_workload, write_json,
+)
 from tests.test_fifo import FakeTarget, make_context
 from tests.test_replay import FakeClock
+from tests.test_prefill_policy import ProjectionSpy
 
 
 def public_sample():
@@ -100,6 +104,80 @@ class TestPractice(unittest.TestCase):
             destination.write_text("previous evidence", encoding="utf-8")
             self.assertEqual(main(["--trials", "1", "--baseline-only", "--out", str(destination)]), 1)
             self.assertEqual(destination.read_text(encoding="utf-8"), "previous evidence")
+
+    def test_full_matrix_rotates_and_warms_up_every_attempt(self):
+        clock = FakeClock()
+        runs = []
+
+        def tracked_factory(context, variant, make_engine_fn):
+            factory = _build_engine_factory(context, variant, make_engine_fn)
+
+            def build():
+                inner = factory()
+                calls = []
+                runs.append((variant, calls))
+
+                class Engine:
+                    prefill_counts = inner.prefill_counts
+
+                    def step(self, arrivals, emit):
+                        calls.extend(req["request_id"] for req in arrivals)
+                        clock.advance_ms(0.1)
+                        inner.step(arrivals, emit)
+
+                return Engine()
+
+            return build
+
+        with patch("benchmark.practice._build_engine_factory", side_effect=tracked_factory):
+            report = run_practice_suite(
+                public_sample(), make_context(ProjectionSpy()), clock_ns=clock, sleep_fn=clock.sleep,
+            )
+        expected_order = [
+            ["baseline", "optimized", "ablation"],
+            ["optimized", "ablation", "baseline"],
+            ["ablation", "baseline", "optimized"],
+        ]
+        with TemporaryDirectory() as directory:
+            output = Path(directory) / "synthetic.json"
+            write_json(output, report)
+            self.assertEqual(load_json(output), report)
+        self.assertEqual(len(runs), 36)
+        expected_variants = [variant for row in expected_order * 2 for variant in row]
+        self.assertEqual([variant for variant, _ in runs[1::2]], expected_variants)
+        for (warm_variant, warmed), (trial_variant, measured) in zip(runs[::2], runs[1::2]):
+            self.assertEqual(warm_variant, trial_variant)
+            self.assertEqual(warmed, ["warmup-0", "warmup-1"])
+            self.assertIn("shared", measured)
+            self.assertNotIn("warmup-0", measured)
+        for family, variants in report["workloads"].items():
+            self.assertEqual(report["environment"]["run_order"][family], expected_order)
+            for variant, data in variants.items():
+                self.assertEqual([trial["round"] for trial in data["trials"]], [1, 2, 3])
+                for trial in data["trials"]:
+                    for field in ("token_ids", "scheduled_arrival_ms", "commit_ms"):
+                        self.assertEqual(set(trial[field]), set(report["oracle_token_ids"][family]))
+                    if family == "burst":
+                        self.assertEqual(trial["prefill_counts"]["projected_prompt_positions"],
+                                         2 if variant == "optimized" else 129)
+                if variant != "baseline":
+                    self.assertTrue(report["comparisons"][family][variant]["guards_passed"])
+
+    def test_rejects_nonfinite_time_and_wrong_timestamp_count(self):
+        base = {
+            "peak_allocated_mib": 0, "token_ids": {"shared": [1, 2]},
+            "scheduled_arrival_ms": {"shared": 2},
+        }
+        for timestamps in ([2, float("nan")], [2]):
+            with self.subTest(timestamps=timestamps), patch(
+                "benchmark.practice.run_measured_replay",
+                return_value={**base, "commit_ms": {"shared": timestamps}},
+            ):
+                report = run_practice_suite(
+                    public_sample(), make_context(FakeTarget()), workloads=("burst",),
+                    variants=("baseline",), trials=1,
+                )
+                self.assertFalse(report["summaries"]["burst"]["baseline"]["all_trials_valid"])
 
     def test_spawn_worker_preserves_progress_on_exit_and_timeout(self):
         for mode in ("clean", "timeout", "crash"):

@@ -306,6 +306,10 @@ def run_practice_suite(
             "workloads": workload_list,
             "deadline_s": float(deadline_s),
             "run_order": run_order,
+            "variant_settings": {
+                variant: {"reduce_intermediate_logits": variant == "optimized"}
+                for variant in variant_list
+            },
         }
     )
 

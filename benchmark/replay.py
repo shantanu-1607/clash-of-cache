@@ -410,12 +410,16 @@ def run_replay(
                     timing_boundary("end", clock())
 
         peak_mib = tracker.read_peak_mib() if tracker_reset else 0.0
-        return {
+        result = {
             "peak_allocated_mib": float(peak_mib),
             "token_ids": token_ids,
             "scheduled_arrival_ms": scheduled_arrival_ms,
             "commit_ms": commit_ms,
         }
+        prefill_counts = getattr(engine, "prefill_counts", None)
+        if prefill_counts is not None:
+            result["prefill_counts"] = dict(prefill_counts)
+        return result
     except ReplayTimeoutError as exc:
         return {
             "status": "timeout",
