@@ -10,6 +10,8 @@ def prefill_chunk(
     state: RequestState,
     context,
     emit: Callable[[str,int], None],
+    *,
+    reduce_intermediate_logits: bool = False,
 ) ->None:
     if state.phase != "prefill":
         raise ValueError(f"Cannot prefill when phase is {state.phase}")
@@ -26,12 +28,15 @@ def prefill_chunk(
         device = context.device,
     )
 
-    # Consume this chunk, extending any existing cache.
-    outputs = context.target(    #runs the model's forward pass
+    # Intermediate chunks only populate the cache. Full logits on the final
+    # chunk preserve the projection shape used to decide the first token.
+    projection = {"logits_to_keep": 1} if reduce_intermediate_logits and end < len(state.prompt_ids) else {}
+    outputs = context.target(
         input_ids=input_ids,
         past_key_values=state.kv_cache,
         use_cache=True,
         return_dict=True,
+        **projection,
     )
 
     # Update KV cache for future decode steps.
