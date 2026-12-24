@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import signal
+import threading
 import time
 import unittest
 
@@ -10,7 +11,9 @@ from benchmark.metrics import (
     summarize_variant,
 )
 from benchmark.oracle import greedy_oracle
-from benchmark.replay import MAX_COMMITS_PER_STEP, run_measured_replay, run_replay
+from benchmark.replay import (
+    MAX_COMMITS_PER_STEP, CallbackViolationError, run_measured_replay, run_replay,
+)
 from engine.fifo import FifoEngine
 from tests.test_fifo import FakeTarget, make_context
 
@@ -218,7 +221,7 @@ class TestReplayDriver(unittest.TestCase):
         class LeakedEmitEngine:
             def step(self, arrivals, emit) -> None:
                 saved_emit.append(emit)
-                emit("r0", 1)
+                emit("r0", len(saved_emit))
 
         with self.subTest("emit_outside_step"):
             res = run_replay(LeakedEmitEngine, base_req, family="burst", clock_ns=FakeClock())
@@ -285,6 +288,76 @@ class TestReplayDriver(unittest.TestCase):
             res = run_replay(OverEmitEngine, one_req, family="burst", clock_ns=FakeClock())
             self.assertEqual(res["status"], "error")
             self.assertIn("budget", res["error"])
+
+    def test_caught_stale_and_off_thread_callbacks_fail_trial(self) -> None:
+        requests = [{"request_id": "r", "arrival_ms": 0, "prompt_ids": [1], "output_tokens": 2}]
+        for mode in ("stale", "thread", "invalid"):
+            with self.subTest(mode=mode):
+                callbacks = []
+
+                class Engine:
+                    def step(self, arrivals, emit):
+                        if arrivals:
+                            callbacks.append(emit)
+                            emit("r", 1)
+                            return
+
+                        def attempt():
+                            try:
+                                if mode == "stale":
+                                    callbacks[0]("r", 2)
+                                else:
+                                    emit("r", 2 if mode == "thread" else True)
+                            except CallbackViolationError:
+                                pass
+
+                        if mode == "thread":
+                            thread = threading.Thread(target=attempt)
+                            thread.start()
+                            thread.join()
+                        else:
+                            attempt()
+
+                result = run_replay(Engine, requests, family="burst", clock_ns=FakeClock())
+                self.assertEqual(result["status"], "error")
+                self.assertIn("CallbackViolationError", result["error"])
+                self.assertEqual(result["token_ids"], {"r": [1]})
+
+    def test_step_cap_is_per_request_and_resets(self) -> None:
+        requests = [
+            {"request_id": rid, "arrival_ms": 0, "prompt_ids": [1], "output_tokens": 9}
+            for rid in ("a", "b")
+        ]
+
+        class Engine:
+            def step(self, arrivals, emit):
+                for rid in ("a", "b"):
+                    for _ in range(8 if arrivals else 1):
+                        emit(rid, 1)
+
+        result = run_replay(Engine, requests, family="burst", clock_ns=FakeClock())
+        self.assertEqual(result["token_ids"], {"a": [1] * 9, "b": [1] * 9})
+
+    def test_timing_boundary_excludes_factory_and_reports_final_overrun(self) -> None:
+        clock = FakeClock()
+        events = []
+        requests = [{"request_id": "r", "arrival_ms": 0, "prompt_ids": [1], "output_tokens": 1}]
+
+        class Engine:
+            def __init__(self):
+                clock.advance_ms(10)
+
+            def step(self, arrivals, emit):
+                emit("r", 1)
+                clock.advance_ms(4)
+
+        result = run_replay(
+            Engine, requests, family="burst", clock_ns=clock, deadline_s=0.003,
+            timing_boundary=lambda phase, timestamp: events.append((phase, timestamp)),
+        )
+        self.assertEqual(events, [("start", 10_000_000), ("end", 14_000_000)])
+        self.assertEqual(result["status"], "timeout")
+        self.assertEqual(result["token_ids"], {"r": [1]})
 
     def test_deadline_and_real_signal_watchdog_timeouts(self) -> None:
         # 1. Fake-clock deadline exceeded on an overdue arrival.
