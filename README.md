@@ -68,6 +68,22 @@ same timing guards.
   workload, variant, and trial contains the request-keyed token and timing
   maps plus peak allocated MiB. These are public practice measurements.
 
+## Live-check rehearsal
+
+After setting up the pinned T4 and generating the public inputs, run one
+optimized replay per workload on a short practice fixture:
+
+```sh
+python -m benchmark.rehearsal
+python -m benchmark.practice --inputs results/rehearsal-inputs.json --variants optimized --trials 1 --out results/rehearsal.json
+```
+
+Inspect `workloads.<family>.optimized.trials[0]` for emitted token IDs,
+scheduled arrivals and callback timestamps. Compare with
+`oracle_token_ids.<family>`. The fixture uses four short Burst requests and
+four Pressure streams that trigger two long prompts. Use the organizers'
+fixture when it is supplied for the live check.
+
 ## Local checks
 
 Use Python 3.12 with the benchmark requirements in a local virtual environment:
