@@ -436,3 +436,286 @@ silently rewriting its history. Planned checks are not passing checks.
 - **Next:** Finish the remaining `tests/test_replay.py` cases (callback violations,
   watchdog timeout, warmup isolation, and full `FifoEngine` + `metrics.py` integration),
   then implement `benchmark/practice.py` to capture the first T4 baseline.
+
+## D024 — Add the public practice runner with oracle precomputation and rotated trials
+
+- **Date:** 17 December 2026
+- **Decision:** Complete `tests/test_replay.py` (6 tests covering arrival ties, early
+  wakeups, dynamic Pressure triggering, callback errors, real `SIGALRM` watchdog, warmup
+  isolation, and `FifoEngine` + `metrics.py` integration) and build `benchmark/practice.py`
+  to precompute `greedy_oracle` answers once outside timed runs, rotate variant run
+  order across rounds, support `--variants baseline` while `submission.py` is unimplemented,
+  and serialize strict JSON (`allow_nan=False`).
+- **Why:** Precomputing oracle answers upfront keeps verification time out of trial timings
+  and ensures every trial is checked against the exact 128-token reference. Rotating variant
+  order across the three rounds cancels GPU thermal or VM drift. Lazy import of
+  `submission.make_engine` lets us capture real T4 baseline evidence at the Phase 3 exit
+  gate before building optimized engines.
+- **Alternative:** Run baseline, optimized, and ablation in fixed order, or hardcode all
+  three variants in `practice.py`. Fixed ordering risks systematic thermal bias; requiring
+  `submission.py` upfront blocks capturing baseline T4 numbers first.
+- **Evidence:** Verified `benchmark/practice.py` `run_practice_suite` end-to-end on CPU
+  with `FakeTarget` (`exact=1.000` on both `burst` and `pressure` with rotated `run_order`),
+  passed all 17 unit tests (`unittest discover -s tests -v`), passed `scripts/check_environment.py`,
+  and verified `dist/drafts-on-two-clocks.zip` packages `benchmark/replay.py`,
+  `benchmark/practice.py`, and `tests/test_replay.py` (`41` files total).
+- **Next:** Upload `dist/drafts-on-two-clocks.zip` to Google Colab T4, run
+  `python -m benchmark.practice --inputs public-inputs.json --trials 3 --variants baseline --out results/baseline-practice.json`,
+  save the downloaded JSON under `results/`, and then begin Phase 4 T4 op profiling.
+
+## D025 — Resume development in the Desktop checkout
+
+- **Date:** 25 December 2026
+- **Decision:** Fast-forward the private GitHub main branch to the eight audited
+  cloud commits, then fast-forward the Desktop checkout and preserve the staged
+  D024 entry. Continue development on the Mac. Use the hosted T4 for the
+  benchmark milestones in the implementation plan.
+- **Evidence:** The cloud checkout is clean at `719ca01`. The audit covered all
+  eight commits, including intermediate deltas, and found only benchmark,
+  engine, adapter, packaging and test source changes. GitHub main is still
+  `526c130`. Automatic approval review requires direct confirmation in the
+  original cloud task before it will allow the push. The cloud task also
+  declined a Git bundle export to the Mac without direct authorization.
+- **Next:** After confirmation and a verified fast-forward, rebuild the archive
+  from the clean revision and run the Mac test suite. Follow P5 by checking
+  exact output for all 24 public requests in the one-trial T4 FIFO smoke run
+  before collecting the three-trial T4 baseline.
+
+## D026 — Verify the synced revision before the T4 baseline
+
+- **Date:** 25 December 2026
+- **Decision:** Use clean revision `719ca01` for P5. Keep the staged D024 entry
+  and later notes in the Desktop worktree. Keep GitHub private.
+- **Evidence:** GitHub main and the Mac main branch both point to `719ca01`.
+  The environment integrity check, 34 CPU tests, and six development fixture
+  checks passed in the clean checkout. The extracted archive passed the
+  integrity check and all 34 CPU tests. The pinned tokenizer regenerated all
+  24 public requests byte-for-byte from the extracted archive.
+  `dist/drafts-on-two-clocks-719ca01.zip` records the clean source revision
+  and is stored locally alongside the prior archive.
+- **Next:** The official Colab CLI requires Google sign-in and consent.
+  No archive was uploaded. On an authorized hosted T4, run the one-trial
+  baseline smoke test and require all 24 requests to match the oracle
+  before collecting the three-trial baseline. Keep any private material
+  out of transfers and record actual timings only after the T4 run.
+
+## D027 — Establish the FIFO baseline on the hosted T4
+
+- **Date:** 25 December 2026
+- **Decision:** Run exploratory T4 measurements from clean source `719ca01`
+  using an allowlisted 19-file transfer. Verify the full kit on the Mac and
+  run the organizer's pinned setup and GPU checks in the dedicated Colab
+  runtime. Use the practice runner's exploratory mode after those checks.
+  Keep the organizer documents, decision log, and local files on the Mac.
+- **Evidence:** One Tesla T4, capability 7.5, passed the CUDA and Qwen2 checks
+  with Torch 2.12.0+cu126, TorchVision 0.27.0+cu126, and Transformers 5.15.1.
+  Colab regenerated the Mac's pinned public inputs byte-for-byte. The smoke
+  run matched the oracle on 24 of 24 requests. The three-trial baseline matched
+  on 72 of 72 request replays, totaling 1,824 tokens. The Mac rechecked each
+  token, scheduled arrival, commit timestamp, and Pressure trigger against
+  the raw evidence in `results/p5-719ca01/`.
+- **Baseline:** Median Burst p95 TTFT 7,984.20 ms, makespan 11,257.28 ms, peak
+  3,071.02 MiB. Median Pressure p95 worst gap 321.03 ms, p95 TTFT 11,631.21 ms,
+  makespan 13,132.02 ms, peak 3,080.75 MiB.
+- **Next:** Inspect the A8 one-round screen and prefill projection counters
+  before running the three-trial candidate comparison. These are practice
+  measurements, and the final evidence remains pending.
+
+## D028 — Keep the prefill candidate eligible and investigate the mixed timings
+
+- **Date:** 25 December 2026
+- **Decision:** Retain the existing prefill switch as a candidate. Do not
+  select final flags from a one-round timing comparison. Run the six
+  development traces and keep the held-out split reserved for selection.
+- **Evidence:** Both screen variants passed exactness and their timing guards.
+  The Mac independently verified all 18 measured replays and 5,472 committed
+  tokens and timestamps in the rotated three-round comparison. Both candidates
+  matched the FIFO oracle and passed the practice guards in both families.
+  Relative to the baseline, optimized median Burst p95 TTFT was 7,640.16 ms
+  versus 7,987.59 ms, while Pressure p95 worst gap was 380.14 ms versus
+  364.69 ms. Both changes fit inside the respective baseline trial ranges in
+  magnitude. Pressure peak allocation fell from 3,080.75 MiB to 3,074.03 MiB.
+  The switch cut projected prompt positions from 3,840 to 1,554 in Burst and
+  from 6,656 to 1,576 in Pressure. Ablation retained the baseline's counts.
+- **Next:** Check the development correctness report and examine Pressure timing
+  variability before freezing the configuration. Evidence and progress journals
+  are in `results/a8-719ca01/`. The A8 comparison remains candidate evidence.
+
+## D029 — Pass development correctness and reserve the held-out split
+
+- **Date:** 25 December 2026
+- **Decision:** Keep the verified A candidate available while planning a
+  separate Pressure diagnostic. Leave the held-out split untouched until a
+  configuration is selected. Keep this diagnostic outside measured practice.
+- **Evidence:** The six fixed development traces were identical on the Mac
+  and Colab. All three variants matched the oracle for all six, totaling 18
+  replays and 4,782 verified tokens. The Mac rechecked scripted arrivals,
+  Pressure triggers, commit timestamps and budgets from the raw file
+  `results/a8-719ca01/dev-a.json`.
+- **Next:** The largest Pressure gap shifted across baseline streams s3, s0
+  and s2, and the optimized maximum fell on s3 in two of three rounds.
+  Use B1 to tie these gaps to decode and prefill timing before deciding
+  whether another experiment is warranted. Resume at the configuration
+  decision before running held-out validation and final practice evidence.
+
+## D030 — Investigate decode batching before changing prefill
+
+- **Date:** 25 December 2026
+- **Decision:** Advance from B1 and B2 to the B3 cache-row round trip. Start with
+  unequal cache lengths and verify recovery before testing a real forward.
+  Keep the current exact A candidate available and the held-out split reserved.
+- **Evidence:** A separate synchronized T4 profile matched the saved Pressure
+  oracle on both variants. Each run recorded 52 prefill and 308 decode calls,
+  reconciled against the input budgets and FIFO counters. Decode occupied
+  343.1 of the baseline's 396.0 ms worst gap and 340.9 of the optimized
+  variant's 396.2 ms worst gap. Prefill occupied 52.8 and 55.1 ms respectively.
+  In either run, 59 of 67 steps had at least two ready decoders, 46 had four
+  or more, and none had eight. Removing all but the slowest serial decode in
+  each gap-overlapping step gives an optimistic bound of 241.4 and 235.6 ms
+  respectively. Packing, masks, GPU execution and cache recovery still need to
+  be measured. The profile is diagnostic and uses synchronization outside
+  official practice. Raw evidence is in `results/b1-719ca01/profile.json`.
+
+## D031 — Verify unequal cache rows before measuring batched decode
+
+- **Date:** 25 December 2026
+- **Decision:** Use an explicit request-to-row map, left-padding for full
+  DynamicCache layers, and per-row logical positions. Clone the real suffix
+  of each surviving row after the append to isolate mutable cache storage.
+- **Evidence:** Synthetic 3- and 5-token histories returned 4 and 6 real tokens
+  in every key and value layer. The tests covered reordered rows, singleton
+  packing, early completion, changing membership and independent mutation.
+  Transformers 5.15.1 Qwen2 SDPA on CPU produced the same tokens and numerically
+  matching logits and caches for the padded and separate forwards.
+- **Next:** Measure the batched helper against independent decode on the pinned
+  T4. Require exact tokens before using its timings or enabling the scheduler path.
+
+## D032 — Admit exact batching to an opt-in scheduler trial
+
+- **Date:** 25 December 2026
+- **Decision:** Try batching the current decoder snapshot behind a default-off
+  scheduler switch. Keep serial decode for singletons and unsupported caches.
+  Do not change the submission factory until the integrated T4 check passes.
+- **Evidence:** The pinned Qwen2.5 model on T4 matched every independent decode
+  token across three rounds for each 2-, 4-, and 8-row mixed-length group,
+  including reorder and retirement. Median totals for the three-step
+  comparisons were 151.17 → 131.66 ms, 394.94 → 138.03 ms, and
+  946.52 → 175.32 ms respectively. The clock includes packing, masking,
+  callbacks, token transfer, and survivor recovery. Source hashes and raw
+  measurements are in `results/b6-719ca01/decode-batching.json`.
+
+## D033 — Isolate batching in the candidate and ablation
+
+- **Date:** 25 December 2026
+- **Decision:** Enable batching in the optimized factory. Keep the A prefill
+  projection reduction in both optimized and ablation. Practice baseline stays
+  the original FIFO policy. Preserve A as the fallback until public and
+  development validation of the new candidate pass.
+- **Evidence:** The B7 T4 Pressure trial produced all 320 saved oracle tokens
+  and executed 59 batched steps. Its diagnostic worst gap was 139.04 ms.
+  Raw evidence with source hashes is in `results/b6-719ca01/b7-pressure.json`.
+- **Next:** Repeat the public screen, the rotated three-round comparison, and
+  development validation before applying the selection rule.
+
+## D034 — Freeze the batched candidate for held-out validation
+
+- **Date:** 25 December 2026
+- **Decision:** Select the B candidate with the hashed sources in
+  `results/b8-719ca01/candidate-b.json`. The optimized variant uses A prefill
+  and batching; ablation uses A prefill and serial decode. Open the reserved
+  held-out set only after this configuration and source snapshot are frozen.
+- **Evidence:** The public screen and all 18 replays in the rotated
+  three-round comparison matched the saved oracle and passed the guards.
+  The optimized median Burst p95 TTFT was 2,743.86 ms versus 8,291.27 ms
+  for FIFO and 8,484.01 ms for ablation. The optimized median Pressure
+  p95 worst gap was 105.90 ms versus 408.62 ms and 418.49 ms. Optimized
+  median peak allocation was 3,312.33 MiB for Burst and 3,354.94 MiB for
+  Pressure. All 18 development replays and 4,782 tokens also matched the
+  oracle. The raw evidence, journals and source hashes stay on the Mac.
+
+## D035 — Pass held-out validation and commit the measured engine
+
+- **Date:** 25 December 2026
+- **Decision:** Proceed to final practice with the validated B variants.
+  After explicit approval, create local-only source commit `61d4e9a`
+  containing the nine reviewed implementation, profiler, and test files.
+  Keep this log and evidence out of that commit.
+- **Evidence:** All three variants matched the oracle on all six reserved
+  traces, with 18 valid replays and 4,779 exact tokens. The Mac checked raw
+  emissions, per-request schedules and budgets against the unchanged
+  candidate hashes. All 38 tests and the full kit integrity check passed
+  from a clean clone of the local commit.
+- **Final preflight:** Check the complete organizer kit on the Mac and
+  transmit only audited source, public fixtures, and a source-bound receipt.
+  On Colab, verify the T4 and the pinned packages and reproduce the pinned
+  inputs before invoking the same benchmark worker and supervisor from the
+  clean release snapshot. This keeps the organizer documents on the Mac.
+
+## D036 — Record the clean-source final practice evidence
+
+- **Date:** 25 December 2026
+- **Decision:** Keep the independently verified 18-trial run from `61d4e9a`
+  as `results/practice.json`. Store the complete kit check and progress
+  journal in `results/final-61d4e9a/`. Use a separate directory and result
+  file for the reproducibility run.
+- **Evidence:** The Mac recomputed 5,472 exact token IDs and 5,472 valid
+  timestamps from the raw file. Baseline, optimized and ablation matched
+  the oracle on all three trials in both public workloads. Both candidate
+  comparisons passed their timing guards. Median Burst p95 TTFT was
+  7,852.80 ms for FIFO and 2,853.56 ms with batching. Median Pressure p95
+  worst gap was 418.09 ms for FIFO and 123.28 ms with batching. Optimized
+  median peak allocation was 3,312.33 MiB for Burst and 3,354.94 MiB for
+  Pressure.
+- **Reproduction:** README records the standard full-kit practice command
+  and the split preflight used here. The ignored local archive
+  `dist/practice-61d4e9a.zip` keeps the audited source and same replay driver.
+
+## D037 — Verify reproduction without replacing the final evidence
+
+- **Date:** 25 December 2026
+- **Decision:** Preserve the first final run as the report's raw evidence.
+  Retain the reproduction data and timings separately under
+  `results/final-61d4e9a/`.
+- **Evidence:** A separate extraction of clean source `61d4e9a` on T4
+  reproduced the same schema and all 18 passing trials, with identical
+  token sequences and 5,472 independently verified timestamps. The
+  optimized medians across the final and reproduction runs were
+  2,853.56 and 2,970.16 ms for Burst p95 TTFT, and 123.28 and 163.28 ms
+  for Pressure p95 worst gap. Both runs passed all timing guards.
+- **Remaining:** The team authors the report and completes the rehearsal.
+  The local README, decision log, and raw final evidence still need review
+  for a later release commit. The implementation commit remains local.
+
+## D038 — Commit final practice evidence with its reproduction instructions
+
+- **Date:** 26 December 2026
+- **Decision:** Commit the verified raw file and README in `c8da8e3`. Use
+  the standard full-kit command as the reproduction entry point and keep
+  the original clean source SHA in the evidence. Keep the separate rerun
+  and transfer archive local.
+- **Evidence:** A clean checkout passed the fixed organizer kit and
+  synthetic canary checks, all 38 CPU tests, and independent verification
+  of 18 trials, 5,472 token IDs and 5,472 timestamps. The judged inference
+  and measurement files, dependencies and public inputs match
+  `61d4e9a`. The raw file's SHA-256 is
+  `f11b4a54962c64dc73876012c0b5cce539477ea9994c695f72c882a84c9dc74f`.
+
+## D039 — Rehearse the live check and verify the tracked submission paths
+
+- **Date:** 26 December 2026
+- **Decision:** Use a separate public-derived mini-trace for rehearsal.
+  Record its generator and live-check command in `fae27b3`. Keep the
+  practice result, reproduction and rehearsal evidence separate.
+- **Evidence:** On the pinned Colab T4, the optimized adapter matched the
+  greedy oracle for all four Burst and six Pressure requests. Independent
+  verification checked all 108 tokens and callback timestamps. The fourth
+  steady-stream token triggered the two long prompts at 227.523 ms and
+  267.523 ms, including the second prompt's 40 ms offset. The raw run and
+  verifier output are under `results/rehearsal-61d4e9a/`.
+- **Release check:** Four required submission paths are present in a clean
+  checkout. The participant adds the hand-typed `report.pdf` and supplies
+  the final commit SHA. Keep the report reference local in
+  `results/submission-prep.md`. The public rules and participant brief
+  give different repository visibility timing. Confirm it and the exact
+  deadline and submission channel in the participant announcement.
+  The existing private history contains organizer-supplied documents.
