@@ -1,78 +1,89 @@
 # Clash of Cache
 
-Single-T4 inference scheduling challenge using the pinned Qwen2.5-1.5B base model.
-Current stage: environment setup. `submission.py` is the unchanged organizer stub;
-the engine, replay driver, ablation and measured practice results are not implemented.
+A FIFO scheduler for Qwen2.5-1.5B with batched decoding on one NVIDIA T4.
+The optimized engine batches only requests that are already ready to decode.
 
-## Local development
+## Reproduce the public practice
 
-Use Python 3.12. The existing `.venv` is local and excluded from Git.
+Use a clean checkout and the complete organizer kit in an authorized Google
+Colab runtime. Select **Runtime → Change runtime type → T4 GPU**. From the
+project root, install the pinned runtime and prepare the public requests:
 
 ```sh
-source .venv/bin/activate
-python scripts/check_environment.py
-python -m pip install -r benchmark/requirements.txt
-HF_HOME=.cache/huggingface python benchmark/prepare_inputs.py --out public-inputs.json
-python scripts/package_project.py
+python benchmark/setup_t4.py
+python scripts/check_environment.py --gpu
+python benchmark/prepare_inputs.py --out public-inputs.json
 ```
 
-CPU tokenization downloads the pinned tokenizer. The official CUDA dependencies
-belong on Colab, not on this Mac. If a prescribed dependency or model revision
-is unavailable, preserve the pins and ask the organizers for a corrected kit.
-`docs/local-requirements.lock.txt` records the installed Mac tokenizer environment;
-it is not a replacement for the organizer's Colab CUDA requirements.
+Run all three variants over both public workloads, with three measured
+replays per variant:
 
-## Colab setup
+```sh
+python -m benchmark.practice --inputs public-inputs.json --trials 3 --out results/practice.json
+```
 
-1. Open `notebooks/setup-colab.ipynb` in Google Colab.
-2. Select **Runtime → Change runtime type → T4 GPU** before uploading files.
-3. Run the notebook cells in order. Upload `dist/drafts-on-two-clocks.zip`
-   when prompted. The archive expands into `/content/drafts-on-two-clocks`.
-4. The notebook checks the device, runs the original dependency installer,
-   prepares public inputs, and runs a pinned-model smoke test in fresh processes.
-5. Keep `environment-t4.json` and `smoke-t4.json` from the downloaded setup evidence
-   archive. The smoke test checks loading and cached decode, not oracle correctness.
+The runner writes a separate progress journal and checks each emitted token
+against a request-by-request greedy oracle. Download the raw evidence before
+releasing the runtime. To verify it on the Mac, use the same generated inputs:
 
-The model weights require roughly 3 GB plus download/runtime overhead. Colab
-storage and variables are temporary; download evidence before disconnecting.
-Rerun setup after a new runtime. No GPU benchmark has been measured yet.
+```sh
+.venv/bin/python -B -m benchmark.verify_results --inputs public-inputs.json --results results/practice.json
+```
 
-## Required runtime
+The checked-in [raw evidence](results/practice.json) comes from clean
+revision `61d4e9af2c43ec67167333a5d9306f17a77d86f8`. The run verified
+the organizer kit and synthetic canary on the Mac, then verified the pinned
+runtime in Colab and used the practice supervisor and worker from that
+revision. The JSON records the two preflight checks and source hashes.
+A second clean extraction reproduced all token sequences and passed the
+same timing guards.
 
-| Component | Organizer requirement |
+## Runtime pins
+
+| Component | Required version |
 | --- | --- |
 | GPU | One NVIDIA T4, CUDA capability 7.5 |
-| Target | Qwen/Qwen2.5-1.5B, FP16 |
+| Target | Qwen/Qwen2.5-1.5B, FP16, SDPA |
 | Target revision | `8faed761d45a263340a0528343f099c05c9a4323` |
 | PyTorch | `2.12.0+cu126` |
 | TorchVision | `0.27.0+cu126` |
 | Transformers | `5.15.1` |
 
-## Source material and implementation boundaries
+## Engine and measurement
 
-- `problem-statement.md` and `evaluation.md`: full authoritative rules.
-- `docs/participant-README.md`: original kit instructions.
-- `docs/kit-provenance.json`: source URL and original file hashes.
-- `benchmark/`, `submission.py`, workload and canary files: original kit files.
-- `notebooks/participant-colab.ipynb`: original notebook, preserved as a reference;
-  it assumes the kit is already uploaded, unlike our setup notebook.
-- `scripts/` and `notebooks/setup-colab.ipynb`: project setup helpers.
-- `results/`: future measured evidence; no fabricated benchmark records.
+- [Adapter](submission.py) creates a fresh engine for each run. The baseline
+  uses serial decoding and full prompt logits. Optimized and ablation both
+  project only one position on intermediate prompt chunks. Only optimized
+  batches ready decoders.
+- [FIFO](engine/fifo.py) admits up to eight requests in arrival order and
+  snapshots ready decoders. Each gets one token in that step before the
+  oldest prefill advances by up to 128 tokens. Finished slots refill on the
+  next step.
+- [Cache packing](engine/batching.py) left-pads histories, masks the padding, and
+  supplies per-request logical positions. It emits tokens in the original ready
+  order and recovers separately owned cache suffixes for surviving requests.
+- [Replay](benchmark/replay.py) gives each measured attempt a separate warmup,
+  resets peak GPU allocation, and records the scheduled arrival and each
+  synchronous token callback relative to replay start. The raw entry for each
+  workload, variant, and trial contains the request-keyed token and timing
+  maps plus peak allocated MiB. These are public practice measurements.
 
-The environment check verifies the original kit hashes. Intentional changes to
-the adapter or organizer-supplied files will require updating that integrity policy
-when implementation begins; do not silently rewrite the provenance record.
+## Local checks
 
-## First implementation milestone
+Use Python 3.12 with the benchmark requirements in a local virtual environment:
 
-Implement and verify a single-request greedy loop, then the prescribed FIFO
-baseline: up to eight active requests, one token per decoding request in admission
-order, then one 128-token chunk for the oldest unfinished prefill, one request per
-forward. Preserve exact token budgets, including EOS, and emit host-ready tokens.
+```sh
+python -m pip install torch -r benchmark/requirements.txt -r requirements.txt
+python scripts/check_environment.py
+python -m unittest discover -s tests
+```
 
-Next build the public replay driver and record actual baseline measurements before
-optimizing. The eventual submission needs `submission.py`, `requirements.txt`,
-`report.pdf`, and `results/practice.json`, plus one reproducible practice command.
-The required report's narrative and interpretation must be written by the team.
+The unit tests use PyTorch. Use the appropriate local build on the Mac and
+the pinned CUDA build from the setup script on Colab.
 
-This setup creates no GitHub repository, commit, or public submission.
+## Models and libraries
+
+- [Qwen2.5-1.5B](https://huggingface.co/Qwen/Qwen2.5-1.5B) supplies the target model and tokenizer.
+- [Transformers](https://github.com/huggingface/transformers) supplies the Qwen2 model implementation and DynamicCache.
+- [PyTorch](https://pytorch.org/) supplies tensor operations, CUDA execution and scaled dot-product attention.
+- IICPC supplied the practice workload fixtures and adapter specification.
