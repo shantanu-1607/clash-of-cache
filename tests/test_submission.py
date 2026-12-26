@@ -28,6 +28,10 @@ class TestSubmission(unittest.TestCase):
             context = make_context(spy)
             optimized = make_engine(context, "optimized")
             ablation = make_engine(context, "ablation")
+            self.assertTrue(optimized.reduce_intermediate_logits)
+            self.assertTrue(ablation.reduce_intermediate_logits)
+            self.assertTrue(optimized.batch_decoders)
+            self.assertFalse(ablation.batch_decoders)
             # Leave optimizer state live while running the ablation on the same target.
             optimized.step(requests, lambda _rid, _token: None)
             self.assertEqual(len(optimized.waiting), size - 8)
@@ -42,10 +46,10 @@ class TestSubmission(unittest.TestCase):
                     actual, _ = run_until_done(engine, [requests])
                     self.assertEqual(actual, expected)
                     count = sum(bool(flags) for _, flags in spy.projections)
-                    self.assertEqual(count, size - 1 if variant == "optimized" else 0)
+                    self.assertEqual(count, size - 1)
                     self.assertEqual(engine.prefill_counts, {
                         "intermediate_chunks": size - 1,
-                        "projected_prompt_positions": 4 + (size - 1) * (2 if variant == "optimized" else 129),
+                        "projected_prompt_positions": 4 + (size - 1) * 2,
                     })
                     self.assertFalse(engine.active)
                     self.assertFalse(engine.waiting)

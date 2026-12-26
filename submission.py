@@ -30,4 +30,6 @@ def make_engine(context: Context, variant: Literal["optimized", "ablation"]) -> 
     """Use context.target, context.device, context.eos_id and context.max_active."""
     if variant not in ("optimized", "ablation"):
         raise ValueError(f"Unsupported variant: {variant!r}")
-    return FifoEngine(context, reduce_intermediate_logits=variant == "optimized")
+    return FifoEngine(
+        context, reduce_intermediate_logits=True, batch_decoders=variant == "optimized",
+    )

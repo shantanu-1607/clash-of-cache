@@ -159,7 +159,7 @@ class TestPractice(unittest.TestCase):
                         self.assertEqual(set(trial[field]), set(report["oracle_token_ids"][family]))
                     if family == "burst":
                         self.assertEqual(trial["prefill_counts"]["projected_prompt_positions"],
-                                         2 if variant == "optimized" else 129)
+                                         129 if variant == "baseline" else 2)
                 if variant != "baseline":
                     self.assertTrue(report["comparisons"][family][variant]["guards_passed"])
 

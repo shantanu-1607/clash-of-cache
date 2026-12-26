@@ -5,6 +5,22 @@ from engine.state import RequestState
 
 PREFILL_CHUNK_SIZE = 128
 
+def commit_token(
+    state: RequestState, token_id: int, emit: Callable[[str, int], None],
+) -> None:
+    state.emitted_count += 1
+
+    if state.emitted_count == state.output_budget:
+        state.phase = "done"
+        state.kv_cache = None
+        state.pending_token = None
+    else:
+        state.phase = "decode"
+        state.pending_token = token_id
+
+    emit(state.request_id, token_id)
+
+
 @torch.inference_mode()
 def prefill_chunk(
     state: RequestState,
@@ -51,20 +67,9 @@ def prefill_chunk(
     # The final prompt position predicts the first output token.
     token_id = int(outputs.logits[0, -1, :].argmax().item())
 
-    state.emitted_count += 1
-    
+    commit_token(state, token_id, emit)
 
-    if state.emitted_count == state.output_budget:
-        state.phase = "done"
-        state.kv_cache = None
-        state.pending_token = None
-    else:
-        state.phase = "decode"
-        state.pending_token = token_id
 
-    emit(state.request_id,token_id)
-
-    
 @torch.inference_mode()
 def decode_one(
     state: RequestState,
@@ -95,13 +100,4 @@ def decode_one(
     state.processed_length += 1
 
     token_id = int(outputs.logits[0, -1, :].argmax().item())
-    state.emitted_count += 1
-
-    if state.emitted_count == state.output_budget:
-        state.phase = "done"
-        state.kv_cache = None
-        state.pending_token = None
-    else:
-        state.pending_token = token_id
-
-    emit(state.request_id, token_id)
+    commit_token(state, token_id, emit)

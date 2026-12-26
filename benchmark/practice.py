@@ -287,7 +287,10 @@ def run_practice_suite(
             "deadline_s": float(deadline_s),
             "run_order": run_order,
             "variant_settings": {
-                variant: {"reduce_intermediate_logits": variant == "optimized"}
+                variant: {
+                    "reduce_intermediate_logits": variant != "baseline",
+                    "batch_decoders": variant == "optimized",
+                }
                 for variant in variant_list
             },
         }
