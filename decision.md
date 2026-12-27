@@ -814,3 +814,36 @@ silently rewriting its history. Planned checks are not passing checks.
   `results/prefill-head-b42a2fd/`. In the initial screen, `baseline`
   is serial FIFO and `ablation` is the incumbent. In the public repeat
   both labels are incumbent arms. `optimized` is the candidate in both.
+
+## D043 — Hold packed-batch reuse after the fresh exactness check
+
+- **Date:** 27 December 2026
+- The candidate kept one packed decode cache while the same request objects
+  stayed in the same row order. It restored separate rows when membership
+  changed or requests retired. The comparison used the batched engine at
+  `ba9c6f1` as the incumbent.
+- All 39 Mac tests passed. The focused test checked identical padded K/V
+  values, copy elimination, joins, retirement and return to singleton
+  decoding. The 18 Mac and 18 pinned T4 development replays each matched
+  4,782 oracle tokens.
+- On the pinned T4, the six rotated public rounds matched all 10,944 tokens
+  and passed all timing guards. Burst p95 TTFT was 2,558.142 ms versus
+  2,782.204 and 2,828.722 ms for the two incumbent arms, with five paired
+  wins out of six against each. Pressure's median worst gap was 102.473 ms
+  versus 141.333 and 141.078 ms, with six paired wins out of six against each.
+- On fresh seed `841537`, 48 of 54 held-out replays were exact, including
+  every serial FIFO replay. On mixed Pressure, the candidate and incumbent
+  each emitted token 22 where the oracle expected 19 at zero-based position
+  4 of request `26fe7351073dfc60` in all three rounds. Their outputs were
+  identical in the first two mixed Pressure rounds. In the third, the
+  incumbent also diverged on another request. The Mac verified 14,346
+  timestamps and counted 282 candidate and 317 incumbent token differences
+  against the oracle. This comparison leaves the cause of the shared
+  divergence unresolved.
+- Keep the incumbent and its existing public practice evidence. The
+  candidate missed the exactness gate despite improved public latency.
+  Do not tune on the opened seed. Local snapshots and source hashes,
+  raw trials, and verifier output are under `results/packed-decode-ba9c6f1/`.
+  In the public comparison, both control arms reduced intermediate logits.
+  The generic report's baseline flag says otherwise. The Mac independently
+  confirmed the actual projected-position counts.
