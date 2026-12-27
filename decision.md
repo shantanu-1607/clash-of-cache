@@ -847,3 +847,35 @@ silently rewriting its history. Planned checks are not passing checks.
   In the public comparison, both control arms reduced intermediate logits.
   The generic report's baseline flag says otherwise. The Mac independently
   confirmed the actual projected-position counts.
+
+## D044 — Evaluate singleton retry for close decode scores
+
+- **Date:** 27 December 2026
+- A pinned T4 replay of D043's fifth-token mismatch reproduced the flip
+  with the target alone when it was left-padded to the original batch
+  width. All 786 padding entries were masked across all attention layers.
+  The logical position stayed at 4. Token 22's logit rose from 19.203125
+  to 19.21875. Token 19 stayed at 19.203125, and the unpadded tie selected
+  19. The exact CUDA operation responsible remains unidentified.
+- The candidate used the current batched engine and an absolute top-two
+  score gap of 0.03125. It reran flagged predictions through the existing
+  singleton decoder and kept that step's unpadded cache update. All 38
+  existing Mac tests, the focused singleton retry test, and nine
+  tiny-Qwen CPU replays passed.
+- All 36 public T4 trials matched the serial oracle, covering 10,944 token
+  positions. The candidate reran 30 predictions on Burst and 42 on
+  Pressure. Median Burst p95 time to first token was 2,943.875 ms versus
+  2,735.179 and 2,678.903 ms for the two incumbent arms. Median Pressure
+  worst gap was 178.545 ms versus 134.760 and 106.942 ms. The paired
+  median latency increases were 6.99% and 5.82% on Burst, and 36.55%
+  and 68.19% on Pressure.
+- On the fresh seeds `447312` and `458462`, all 108 held-out trials
+  matched the serial oracle. Each engine produced 9,372 exact tokens
+  across 36 replays. The candidate performed 54 singleton retries.
+  Neither seed reproduced the earlier divergence, so these results
+  leave the D043 mismatch open.
+- Reject promotion. The candidate added latency on both public workloads
+  and the fresh held-out runs showed no exactness improvement over the
+  incumbent. Retain the current engine and its practice evidence. The
+  raw trials, source archive, checksums, and independent verification
+  are saved locally under `results/close-call-9d6ee4a/`.
