@@ -745,3 +745,38 @@ silently rewriting its history. Planned checks are not passing checks.
   drivers and verification scripts. In the scratch comparison, `optimized`
   means candidate and `ablation` means incumbent. Its projection counter
   reflects the incumbent policy. The original public evidence still applies.
+
+## D041 — Reject single-prefix caching after the held-out exactness failure
+
+- **Date:** 27 December 2026
+- **Candidate:** Save one cloned 128-token KV snapshot per replay when an
+  already arrived request with more than 128 tokens has the same prefix.
+  A hit clones the snapshot and advances the next ordinary prefill chunk at
+  the request's normal FIFO turn. CPU tests covered near matches, short and
+  boundary-length prompts, queued reuse, mutation isolation, and a fresh
+  replay.
+- **Comparison:** On the pinned Colab T4, the six rotated screening rounds
+  improved median Burst p95 time to first token from 1,031.205 to 748.958 ms
+  for eight requests and from 1,843.018 to 1,464.977 ms for nine. Public
+  Burst improved from 2,616.666 to 2,499.642 ms in three rounds, with one
+  hit per run. Public Pressure had zero hits and its median worst gap rose
+  from 108.930 to 126.134 ms. The unique-prefix Burst control was nearly
+  flat. All 99 screening and regression-check replays passed exactness and
+  timing guards, with 26,361 verified tokens and timestamps.
+- **Held-out result:** On fresh seed `276429`, the candidate emitted token
+  516 where the oracle required 4034 at zero-based output position 3 of the
+  same request in all three 24-request Burst replays. The incumbent and FIFO
+  matched the oracle throughout. The held-out mixed Pressure median worst
+  gap also rose from 107.109 to 144.186 ms. The Mac independently checked
+  all 13,779 held-out timestamps and found 138 differing token positions
+  across the three divergent replays.
+- **Decision:** Retain the current batched engine and the existing
+  `results/practice.json` as the release evidence. Exactness is required
+  before latency gains count. The cause of the divergence remains
+  unisolated. End this experiment without tuning on the opened seed. The
+  exactness failure supersedes the planned public timing repeat.
+- **Evidence:** `results/prefix-cache-01604c2/` contains the raw runs,
+  verifiers, tested scratch implementation and checkpoints. The scratch
+  labels map `optimized` to candidate and `ablation` to incumbent.
+  The candidate passed 40 Mac tests. The retained engine passed all 38 Mac
+  tests and the local kit integrity check.
