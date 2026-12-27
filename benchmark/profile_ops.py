@@ -22,10 +22,8 @@ NS_PER_MS = 1_000_000
 
 
 def profile(context, requests, oracle, *, optimized, batched=False, family="pressure"):
-    def factory():
-        return fifo.FifoEngine(context, reduce_intermediate_logits=optimized, batch_decoders=batched)
-
-    run_warmup(factory, device=context.device)
+    engine_options = {"reduce_intermediate_logits": optimized, "batch_decoders": batched}
+    run_warmup(lambda: fifo.FifoEngine(context, **engine_options), device=context.device)
     target = context.target
     original_item = torch.Tensor.item
     original_tolist = torch.Tensor.tolist
@@ -145,7 +143,7 @@ def profile(context, requests, oracle, *, optimized, batched=False, family="pres
 
             step = {"operations": [], "start_ns": perf_counter_ns()}
             steps.append(step)
-            super().step(arrivals, timed_emit)
+            super().step(arrivals, emit if batched else timed_emit)
             step["end_ns"] = perf_counter_ns()
             step["ready_decoders"] = sum(
                 len(op.get("request_ids", ())) if op["kind"] == "decode_batch"
@@ -171,7 +169,7 @@ def profile(context, requests, oracle, *, optimized, batched=False, family="pres
             for hook in hooks:
                 stack.enter_context(hook)
             replay = run_measured_replay(
-                lambda: ProfiledEngine(context, reduce_intermediate_logits=optimized, batch_decoders=batched),
+                lambda: ProfiledEngine(context, **engine_options),
                 requests, family, device=context.device, skip_warmup=True,
                 timing_boundary=timing_boundary,
             )
@@ -196,7 +194,7 @@ def profile(context, requests, oracle, *, optimized, batched=False, family="pres
         return {"summary": summary, "steps": steps, "replay": replay}
     largest_gap, request_id, first, last = max(
         (end - start, req["request_id"], start, end)
-        for req in requests if req["steady"]
+        for req in requests if req.get("steady", False)
         for start, end in zip(commits[req["request_id"]], commits[req["request_id"]][1:])
     )
     between = [
@@ -232,11 +230,11 @@ def summarize_current(replay, requests, family, origin_ns, steps, operations, co
     arrivals = replay["scheduled_arrival_ms"]
     if family == "pressure":
         primary = "worst_gap"
+        steady_ids = [request["request_id"] for request in requests if request.get("steady", False)]
         _, request_id, first_ms, last_ms = max(
-            (end - start, request["request_id"], start, end)
-            for request in requests if request["steady"]
-            for times in [commits[request["request_id"]]]
-            for start, end in zip(times, times[1:])
+            (end - start, request_id, start, end)
+            for request_id in steady_ids
+            for start, end in zip(commits[request_id], commits[request_id][1:])
         )
     else:
         primary = "p95_ttft"
@@ -381,7 +379,9 @@ def main():
     result = {"environment": environment, "oracle_token_ids": oracle, "profiles": {}}
     variants = (("optimized", True),) if args.current else (("baseline", False), ("optimized", True))
     for name, optimized in variants:
-        measurements = profile(context, requests, oracle, optimized=optimized, batched=args.current, family=args.family)
+        measurements = profile(
+            context, requests, oracle, optimized=optimized, batched=args.current, family=args.family,
+        )
         result["profiles"][name] = measurements
         print(name, measurements["summary"], flush=True)
     write_json(args.out, result)
