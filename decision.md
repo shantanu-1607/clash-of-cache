@@ -719,3 +719,29 @@ silently rewriting its history. Planned checks are not passing checks.
   give different repository visibility timing. Confirm it and the exact
   deadline and submission channel in the participant announcement.
   The existing private history contains organizer-supplied documents.
+
+## D040 — Retain the verified engine after testing final-position projection
+
+- **Date:** 27 December 2026
+- **Decision:** Keep the profiler improvements in `ecb7c3b` and `c4548fb`.
+  Retain the inference code from `61d4e9a`. The measured gains from
+  reducing logit projection on final prefill chunks overlapped observed
+  variation and came with a higher Pressure makespan.
+- **Diagnostic:** On the pinned T4, prefill occupied 47.4% of the critical
+  interval in Burst with eight requests, 51.3% with nine requests, and
+  50.1% in Pressure with one delayed request. Cache packing accounted for
+  2.8%, 3.8%, and 7.0%. The Pressure gap contained only intermediate
+  prefill, which already projects one position. Instrumented timing was
+  used to locate costs. The promotion decision used uninstrumented runs.
+- **Comparison:** In three rotated rounds per trace, incumbent-to-candidate
+  medians were 1,093.565 to 1,031.015 ms for eight-request Burst TTFT,
+  1,527.905 to 1,506.655 ms for nine-request Burst TTFT, and 92.064 to
+  86.211 ms for the Pressure gap. Each primary metric improved in two
+  of three pairs. Pressure makespan rose from 3,093.766 to 3,374.239 ms.
+  All 27 trials matched the oracle across 4,743 tokens and passed every
+  timing guard. The separate incumbent control matched the oracle across
+  18 trials and 3,162 tokens. All 38 CPU tests and profiler smoke checks passed.
+- **Evidence:** See `results/latency-c4548fb/` for raw data, the checkpoint,
+  drivers and verification scripts. In the scratch comparison, `optimized`
+  means candidate and `ablation` means incumbent. Its projection counter
+  reflects the incumbent policy. The original public evidence still applies.
