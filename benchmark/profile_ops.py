@@ -1,7 +1,8 @@
-"""Profile Pressure operations in a separate, synchronized diagnostic replay."""
+"""Profile engine operations in a separate, synchronized diagnostic replay."""
 
 import argparse
 from collections import Counter
+from contextlib import ExitStack
 from pathlib import Path
 from statistics import median
 from time import perf_counter_ns
@@ -9,46 +10,82 @@ from unittest.mock import patch
 
 import torch
 
+from benchmark.metrics import nearest_rank_p95
 from benchmark.practice import (
     collect_environment_metadata, expected_outputs, load_json, load_target_context,
     validate_workload, write_json,
 )
 from benchmark.replay import run_measured_replay, run_warmup
-from engine import fifo
+from engine import batching, fifo
 
 NS_PER_MS = 1_000_000
 
 
-def profile(context, requests, oracle, *, optimized):
+def profile(context, requests, oracle, *, optimized, batched=False, family="pressure"):
     def factory():
-        return fifo.FifoEngine(context, reduce_intermediate_logits=optimized)
+        return fifo.FifoEngine(context, reduce_intermediate_logits=optimized, batch_decoders=batched)
 
     run_warmup(factory, device=context.device)
     target = context.target
     original_item = torch.Tensor.item
+    original_tolist = torch.Tensor.tolist
     steps, commits = [], {}
     operation = None
     in_forward = False
+    origin_ns = 0
+
+    def synchronize():
+        if str(context.device).startswith("cuda"):
+            torch.cuda.synchronize()
+
+    def timed_phase(name, action, *args, **kwargs):
+        # Isolate GPU work in diagnostic runs so intervals do not double-count.
+        synchronize()
+        started = perf_counter_ns()
+        result = action(*args, **kwargs)
+        synchronize()
+        operation["phase_spans_ns"][name] = [started, perf_counter_ns()]
+        return result
 
     def forward(**kwargs):
         nonlocal in_forward
         in_forward = True
         started = perf_counter_ns()
         try:
-            outputs = target(**kwargs)
-            torch.cuda.synchronize()
-            operation["forward_ms"] = (perf_counter_ns() - started) / NS_PER_MS
+            if batched:
+                outputs = timed_phase("forward", target, **kwargs)
+                first, last = operation["phase_spans_ns"]["forward"]
+            else:
+                outputs = target(**kwargs)
+                synchronize()
+                first, last = started, perf_counter_ns()
+            operation["forward_ms"] = (last - first) / NS_PER_MS
             return outputs
         finally:
             in_forward = False
 
     def item(tensor, *args):
-        if operation is None or in_forward or not tensor.is_cuda:
+        if operation is None or in_forward or (not batched and not tensor.is_cuda):
             return original_item(tensor, *args)
-        started = perf_counter_ns()
-        value = original_item(tensor, *args)
-        operation["scalar_read_ms"] += (perf_counter_ns() - started) / NS_PER_MS
+        if batched:
+            value = timed_phase("transfer", original_item, tensor, *args)
+            first, last = operation["phase_spans_ns"]["transfer"]
+        else:
+            first = perf_counter_ns()
+            value = original_item(tensor, *args)
+            last = perf_counter_ns()
+        operation["scalar_read_ms"] += (last - first) / NS_PER_MS
         return value
+
+    def tolist(tensor):
+        if operation is not None and not in_forward and operation["kind"] == "decode_batch":
+            return timed_phase("transfer", original_tolist, tensor)
+        return original_tolist(tensor)
+
+    def record_span(name, action):
+        def wrapped(*args, **kwargs):
+            return timed_phase(name, action, *args, **kwargs)
+        return wrapped
 
     def record(kind, original):
         def wrapped(state, context, emit, **kwargs):
@@ -61,6 +98,8 @@ def profile(context, requests, oracle, *, optimized):
                 "input_tokens": chunk if kind == "prefill" else 1,
                 "scalar_read_ms": 0.0,
             }
+            if batched:
+                row["phase_spans_ns"] = {}
             if kind == "prefill":
                 row["intermediate"] = state.prompt_cursor + chunk < len(state.prompt_ids)
             assert row["cache_tokens"] == state.processed_length
@@ -68,12 +107,35 @@ def profile(context, requests, oracle, *, optimized):
             operation = row
             try:
                 original(state, context, emit, **kwargs)
-                torch.cuda.synchronize()
+                synchronize()
             finally:
                 operation = None
             row["end_ns"] = perf_counter_ns()
             steps[-1]["operations"].append(row)
         return wrapped
+
+    def record_batch(states, context, emit):
+        nonlocal operation
+        row = {
+            "kind": "decode_batch",
+            "request_ids": [state.request_id for state in states],
+            "cache_lengths": [state.processed_length for state in states],
+            "phase_spans_ns": {},
+            "start_ns": perf_counter_ns(),
+        }
+        operation = row
+        try:
+            decode_batch(states, context, emit)
+            synchronize()
+        finally:
+            operation = None
+        row["end_ns"] = perf_counter_ns()
+        steps[-1]["operations"].append(row)
+
+    def timing_boundary(event, timestamp_ns):
+        nonlocal origin_ns
+        if event == "start":
+            origin_ns = timestamp_ns
 
     class ProfiledEngine(fifo.FifoEngine):
         def step(self, arrivals, emit):
@@ -85,18 +147,33 @@ def profile(context, requests, oracle, *, optimized):
             steps.append(step)
             super().step(arrivals, timed_emit)
             step["end_ns"] = perf_counter_ns()
-            step["ready_decoders"] = sum(op["kind"] == "decode" for op in step["operations"])
+            step["ready_decoders"] = sum(
+                len(op.get("request_ids", ())) if op["kind"] == "decode_batch"
+                else int(op["kind"] == "decode") for op in step["operations"]
+            )
 
+    decode_batch = fifo.decode_batch
+    hooks = [
+        patch.object(fifo, "decode_one", record("decode", fifo.decode_one)),
+        patch.object(fifo, "prefill_chunk", record("prefill", fifo.prefill_chunk)),
+        patch.object(torch.Tensor, "item", item),
+    ]
+    if batched:
+        hooks.extend([
+            patch.object(fifo, "decode_batch", record_batch),
+            patch.object(batching, "pack_cache_rows", record_span("pack", batching.pack_cache_rows)),
+            patch.object(batching, "recover_cache_rows", record_span("recover", batching.recover_cache_rows)),
+            patch.object(torch.Tensor, "tolist", tolist),
+        ])
     context.target = forward
     try:
-        with (
-            patch.object(fifo, "decode_one", record("decode", fifo.decode_one)),
-            patch.object(fifo, "prefill_chunk", record("prefill", fifo.prefill_chunk)),
-            patch.object(torch.Tensor, "item", item),
-        ):
+        with ExitStack() as stack:
+            for hook in hooks:
+                stack.enter_context(hook)
             replay = run_measured_replay(
-                lambda: ProfiledEngine(context, reduce_intermediate_logits=optimized),
-                requests, "pressure", device=context.device, skip_warmup=True,
+                lambda: ProfiledEngine(context, reduce_intermediate_logits=optimized, batch_decoders=batched),
+                requests, family, device=context.device, skip_warmup=True,
+                timing_boundary=timing_boundary,
             )
     finally:
         context.target = target
@@ -104,7 +181,7 @@ def profile(context, requests, oracle, *, optimized):
         raise RuntimeError(f"Profile replay failed exactness or execution: {replay.get('error')}")
     operations = [op for step in steps for op in step["operations"]]
     counts = Counter(op["kind"] for op in operations)
-    assert counts["decode"] == sum(len(ids) - 1 for ids in oracle.values())
+    assert sum(step["ready_decoders"] for step in steps) == sum(len(ids) - 1 for ids in oracle.values())
     prefill = [op for op in operations if op["kind"] == "prefill"]
     assert counts["prefill"] == sum(
         (len(req["prompt_ids"]) + fifo.PREFILL_CHUNK_SIZE - 1) // fifo.PREFILL_CHUNK_SIZE
@@ -114,6 +191,9 @@ def profile(context, requests, oracle, *, optimized):
     assert sum(1 if optimized and op["intermediate"] else op["input_tokens"] for op in prefill) == (
         replay["prefill_counts"]["projected_prompt_positions"]
     )
+    if batched:
+        summary = summarize_current(replay, requests, family, origin_ns, steps, operations, counts)
+        return {"summary": summary, "steps": steps, "replay": replay}
     largest_gap, request_id, first, last = max(
         (end - start, req["request_id"], start, end)
         for req in requests if req["steady"]
@@ -145,6 +225,49 @@ def profile(context, requests, oracle, *, optimized):
         },
     }
     return {"summary": summary, "steps": steps, "replay": replay}
+
+
+def summarize_current(replay, requests, family, origin_ns, steps, operations, counts):
+    commits = replay["commit_ms"]
+    arrivals = replay["scheduled_arrival_ms"]
+    if family == "pressure":
+        primary = "worst_gap"
+        _, request_id, first_ms, last_ms = max(
+            (end - start, request["request_id"], start, end)
+            for request in requests if request["steady"]
+            for times in [commits[request["request_id"]]]
+            for start, end in zip(times, times[1:])
+        )
+    else:
+        primary = "p95_ttft"
+        ttft = {request_id: times[0] - arrivals[request_id] for request_id, times in commits.items()}
+        p95 = nearest_rank_p95(list(ttft.values()))
+        request_id = min(request_id for request_id, latency in ttft.items() if latency == p95)
+        first_ms, last_ms = arrivals[request_id], commits[request_id][0]
+    first, last = (origin_ns + round(ms * NS_PER_MS) for ms in (first_ms, last_ms))
+
+    def intersection_ms(start, end):
+        return max(0, min(last, end) - max(first, start)) / NS_PER_MS
+
+    operation_ms = dict.fromkeys(("decode", "decode_batch", "prefill"), 0.0)
+    phase_ms = dict.fromkeys(("pack", "forward", "transfer", "recover", "prefill"), 0.0)
+    for op in operations:
+        span = intersection_ms(op["start_ns"], op["end_ns"])
+        operation_ms[op["kind"]] += span
+        if op["kind"] == "prefill":
+            phase_ms["prefill"] += span
+        else:
+            for phase, bounds in op["phase_spans_ns"].items():
+                phase_ms[phase] += intersection_ms(*bounds)
+
+    return {
+        "operation_counts": dict(counts),
+        "ready_decoder_steps": dict(Counter(step["ready_decoders"] for step in steps)),
+        primary: {
+            "request_id": request_id, "ms": last_ms - first_ms, "bounds_ns": [first, last],
+            "operation_ms": operation_ms, "phase_ms": phase_ms,
+        },
+    }
 
 
 def time_decode_group(context, requests, lengths, *, batched):
@@ -237,12 +360,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--inputs", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
-    parser.add_argument("--decode-batching", action="store_true")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--decode-batching", action="store_true")
+    modes.add_argument("--current", action="store_true", help="Profile the current batched engine")
+    parser.add_argument("--family", choices=("burst", "pressure"), default="pressure")
     args = parser.parse_args()
     if args.out.exists():
         parser.error("--out must name a new diagnostic file")
-    requests = load_json(args.inputs)["pressure"]
-    validate_workload("pressure", requests)
+    if args.family != "pressure" and not args.current:
+        parser.error("--family burst requires --current")
+    requests = load_json(args.inputs)[args.family]
+    validate_workload(args.family, requests)
     context = load_target_context("cuda")
     environment = collect_environment_metadata(context.target, context.device)
     if environment["gpu"].split()[-1] != "T4":
@@ -251,8 +379,9 @@ def main():
         return profile_batching(context, requests, environment, args.out)
     oracle = expected_outputs(context, requests)
     result = {"environment": environment, "oracle_token_ids": oracle, "profiles": {}}
-    for name, optimized in (("baseline", False), ("optimized", True)):
-        measurements = profile(context, requests, oracle, optimized=optimized)
+    variants = (("optimized", True),) if args.current else (("baseline", False), ("optimized", True))
+    for name, optimized in variants:
+        measurements = profile(context, requests, oracle, optimized=optimized, batched=args.current, family=args.family)
         result["profiles"][name] = measurements
         print(name, measurements["summary"], flush=True)
     write_json(args.out, result)
