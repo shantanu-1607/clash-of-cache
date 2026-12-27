@@ -780,3 +780,37 @@ silently rewriting its history. Planned checks are not passing checks.
   labels map `optimized` to candidate and `ablation` to incumbent.
   The candidate passed 40 Mac tests. The retained engine passed all 38 Mac
   tests and the local kit integrity check.
+
+## D042 — Retain the batched engine after the cache-only prefill trial
+
+- **Date:** 27 December 2026
+- Start from the batched engine at `b42a2fd`. The candidate called the
+  existing Qwen2 backbone directly on intermediate 128-token prefill chunks
+  to skip the incumbent's one-position vocabulary projection. The final
+  prefill chunk, decode forwards, and FIFO admission order used the same
+  paths as the incumbent. Each request built its own cache.
+- The Mac and the pinned FP16 T4 each confirmed exact KV contents and
+  strides after all 15 test chunks, from prompts of 127, 128, 129, 256,
+  257, and 768 tokens. Hooks confirmed nine skipped projections and
+  full-width final projections. The 38 Mac unit tests and kit check
+  passed, and 18 additional tiny-Qwen CPU replays matched the oracle.
+- The initial T4 screen passed all 45 replays, with 10,215 exact tokens
+  and valid timestamps across three development traces and both public
+  workloads. Public Pressure showed a 16.92% paired median gap improvement
+  with two wins out of three. Public Burst showed a 2.01% improvement,
+  and the candidate lost all three pairs on eight-request Burst.
+- A separate six-round public repeat rotated the candidate with two
+  identical batched incumbent arms. All 36 replays passed exactness, with
+  10,944 verified tokens and timestamps, and all timing guards passed.
+  On Pressure, the candidate's median worst gap was 147.833 ms versus
+  125.469 ms and 107.006 ms for the incumbents. It won one of six pairs
+  against the first and zero of six against the second. On Burst, median
+  p95 time to first token was 2,760.011 ms versus 2,730.459 ms and
+  2,746.153 ms, with three wins out of six against each incumbent.
+- Keep the current batched engine and the release evidence in
+  `results/practice.json`. The Pressure gain did not reproduce.
+  The fresh held-out set stays unopened. Local raw runs, source hashes,
+  the scratch candidate, and verification tools are under
+  `results/prefill-head-b42a2fd/`. In the initial screen, `baseline`
+  is serial FIFO and `ablation` is the incumbent. In the public repeat
+  both labels are incumbent arms. `optimized` is the candidate in both.
