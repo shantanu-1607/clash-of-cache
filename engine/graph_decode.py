@@ -24,11 +24,38 @@ def _finish(layer, hidden, attended):
     return hidden + layer.mlp(layer.post_attention_layernorm(hidden))
 
 
+class ReservedDecodeCache:
+    """Request-owned KV capacity with views limited to the unpadded history."""
+
+    def __init__(self, cache, capacity):
+        self.layers = []
+        for keys, values, _ in cache:
+            key_storage = keys.new_empty((*keys.shape[:-2], capacity, keys.shape[-1]))
+            value_storage = values.new_empty((*values.shape[:-2], capacity, values.shape[-1]))
+            length = keys.shape[-2]
+            key_storage[..., :length, :].copy_(keys)
+            value_storage[..., :length, :].copy_(values)
+            self.layers.append((key_storage, value_storage, length))
+
+    def update(self, key, value, index):
+        keys, values, length = self.layers[index]
+        end = length + 1
+        keys[..., length:end, :].copy_(key)
+        values[..., length:end, :].copy_(value)
+        self.layers[index] = (keys, values, end)
+        return keys[..., :end, :], values[..., :end, :]
+
+    def __iter__(self):
+        for keys, values, length in self.layers:
+            yield keys[..., :length, :], values[..., :length, :], None
+
+
 class GraphDecoder:
     """One engine owns the graphs and their scratch tensors. KV stays per request."""
 
     @torch.inference_mode()
-    def __init__(self, target):
+    def __init__(self, target, *, reserve_kv=False):
+        self.reserve_kv = reserve_kv
         model = target.model
         self.layers = model.layers
         self.inputs = torch.zeros((2, 1, 1), dtype=torch.long, device=target.device)
@@ -71,6 +98,9 @@ class GraphDecoder:
     def decode(self, state, emit):
         # Keep the same unpadded, causal-mask-free singleton SDPA as Qwen2.
         self.inputs.copy_(torch.tensor([state.pending_token, state.processed_length]).view(2, 1, 1))
+        if self.reserve_kv and not isinstance(state.kv_cache, ReservedDecodeCache):
+            capacity = state.processed_length + state.output_budget - state.emitted_count
+            state.kv_cache = ReservedDecodeCache(state.kv_cache, capacity)
         for index, (query, key, value) in enumerate(self.projections):
             self.graphs[index].replay()
             keys, values = state.kv_cache.update(key, value, index)

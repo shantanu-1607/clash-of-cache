@@ -104,6 +104,32 @@ def run_until_done(
 
 
 class TestFifoEngine(unittest.TestCase):
+    def test_complete_output_reuse_is_exact_and_local_to_replay(self) -> None:
+        context = make_context(FakeTarget())
+        engine = FifoEngine(context, memoize_outputs=True)
+        prompt = [3, 4, 5, 6]
+        def request(name, tokens, budget):
+            return dict(request_id=name, prompt_ids=tokens, output_tokens=budget)
+
+        first, _ = run_until_done(engine, [[request("first", prompt, 4)]])
+        self.assertEqual(first["first"][:2], [0, 2])  # EOS and lowest-ID tie.
+        calls = len(context.target.calls)
+        shorter, _ = run_until_done(engine, [[request("shorter", prompt.copy(), 3)]])
+        self.assertEqual(shorter["shorter"], first["first"][:3])
+        self.assertEqual(len(context.target.calls), calls)
+        self.assertEqual((engine.memo_hits, engine.memoized_tokens), (1, 3))
+
+        near = [*prompt[:-1], 7]
+        expected_near = greedy_oracle(context.target, "cpu", near, 4)
+        longer, _ = run_until_done(engine, [[request("longer", prompt, 6), request("near", near, 4)]])
+        self.assertEqual(longer["longer"][:4], first["first"])
+        self.assertEqual(longer["near"], expected_near)
+        self.assertEqual(engine.memo_hits, 1)
+        fresh = FifoEngine(context, memoize_outputs=True)
+        rerun, _ = run_until_done(fresh, [[request("fresh", prompt, 6)]])
+        self.assertEqual(rerun["fresh"], longer["longer"])
+        self.assertEqual(fresh.memo_hits, 0)
+
     def test_decode_before_prefill_and_no_same_step_decode(self) -> None:
         target = FakeTarget()
         engine = FifoEngine(make_context(target, max_active=4))

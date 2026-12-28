@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import torch
 from transformers import Qwen2Config, Qwen2ForCausalLM
 
-from engine.graph_decode import _finish, _project
+from engine.graph_decode import GraphDecoder, _finish, _project
 from engine.graph_prefill import GraphPrefill
 from engine.model_ops import decode_one, prefill_chunk
 from engine.state import RequestState
@@ -55,6 +55,42 @@ class SingletonDecodeTest(unittest.TestCase):
         graphs = [uses_native_causal for captured, uses_native_causal in observed if captured]
         self.assertEqual(eager, [True, False])
         self.assertEqual(graphs, [True, False, False, False, False, False])
+
+    @unittest.skipUnless(torch.cuda.is_available(), "CUDA graph replay requires a GPU")
+    def test_prefix_restore_matches_eager_for_graph_and_short_tail(self):
+        context = SimpleNamespace(device="cuda", target=tiny_model().half().cuda(), max_active=8)
+        prefiller = GraphPrefill(context.target, reuse_first_chunk=True)
+        prefix = [14] * 128
+        original = RequestState("original", prefix, 3)
+        prefiller.advance(original, lambda *_: None)
+        decoder = GraphDecoder(context.target, reserve_kv=True)
+        decoder.decode(original, lambda *_: None)
+
+        for tokens in (prefix + [9], prefix + [11] * 128, prefix + [10] * 640):
+            reference = RequestState("reference", tokens, 4)
+            candidate = RequestState("candidate", tokens, 4)
+            prefiller.restore_first_chunk(candidate)
+            self.assertEqual(candidate.prompt_cursor, 128)
+            while reference.phase == "prefill":
+                prefill_chunk(reference, context, lambda *_: None)
+            while candidate.phase == "prefill":
+                if len(tokens) - candidate.prompt_cursor >= 128:
+                    prefiller.advance(candidate, lambda *_: None)
+                else:
+                    prefill_chunk(candidate, context, lambda *_: None)
+            for _ in range(4):
+                self.assertEqual(candidate.pending_token, reference.pending_token)
+                if reference.phase == "done":
+                    break
+                for left, right in zip(reference.kv_cache, candidate.kv_cache, strict=True):
+                    for x, y in zip(left[:2], right[:2], strict=True):
+                        self.assertTrue(torch.equal(x, y))
+                decode_one(reference, context, lambda *_: None)
+                decoder.decode(candidate, lambda *_: None)
+        self.assertEqual(prefiller.prefix_hits, 3)
+        near = RequestState("near", [13, *prefix[1:], 9], 2)
+        prefiller.restore_first_chunk(near)
+        self.assertEqual(near.prompt_cursor, 0)
 
     @unittest.skipUnless(torch.cuda.is_available(), "CUDA graph replay requires a GPU")
     def test_repeated_capture_releases_old_pools(self):

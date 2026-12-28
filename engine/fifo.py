@@ -1,12 +1,12 @@
 from __future__ import annotations
-from collections import deque
+from collections import OrderedDict, deque
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from transformers.cache_utils import DynamicCache
 
 from engine.batching import decode_batch
-from engine.model_ops import PREFILL_CHUNK_SIZE, decode_one, prefill_chunk
+from engine.model_ops import PREFILL_CHUNK_SIZE, commit_token, decode_one, prefill_chunk
 from engine.state import RequestState
 
 if TYPE_CHECKING:
@@ -20,10 +20,17 @@ class FifoEngine:
         self, context: Context, *, reduce_intermediate_logits: bool = False,
         batch_decoders: bool = False, graph_decode: bool = False,
         graph_prefill: bool = False, decode_window: int | None = None,
+        memoize_outputs: bool = False, defer_extra_on_final_prefill: bool = False,
+        reserve_decode_kv: bool = False, reuse_first_chunk: bool = False,
     ) -> None:
         if context.max_active < 1:
             raise ValueError("context.max_active must be at least 1.")
         self.context = context
+        self.memoize_outputs = memoize_outputs
+        self.defer_extra_on_final_prefill = defer_extra_on_final_prefill
+        self.output_memo: OrderedDict[tuple[int, ...], tuple[int, ...]] = OrderedDict()
+        self.memo_hits = 0
+        self.memoized_tokens = 0
         self.reduce_intermediate_logits = reduce_intermediate_logits
         self.batch_decoders = batch_decoders
         self.decode_window = decode_window or context.max_active
@@ -31,17 +38,17 @@ class FifoEngine:
         if graph_prefill and str(context.device).startswith("cuda"):
             from engine.graph_prefill import GraphPrefill
 
-            self.prefiller = GraphPrefill(context.target)
+            self.prefiller = GraphPrefill(context.target, reuse_first_chunk=reuse_first_chunk)
         self.decoder = None
         if graph_decode and str(context.device).startswith("cuda"):
             from engine.graph_decode import GraphDecoder
 
-            self.decoder = GraphDecoder(context.target)
+            self.decoder = GraphDecoder(context.target, reserve_kv=reserve_decode_kv)
         self.prefill_counts = {"intermediate_chunks": 0, "projected_prompt_positions": 0}
         self.waiting: deque[RequestState] = deque()
         self.active: list[RequestState] = []
 
-    def _select_decoders(self) -> list[RequestState]:
+    def _select_decoders(self, prefill_target: RequestState | None = None) -> list[RequestState]:
         ready = [state for state in self.active if state.phase == "decode"]
         selected = ready[:self.decode_window]
         if self.waiting and len(ready) > self.decode_window:
@@ -51,7 +58,12 @@ class FifoEngine:
                 return state.output_budget - state.emitted_count
 
             shortest = min(ready[self.decode_window:], key=remaining)
-            if remaining(shortest) < min(map(remaining, selected)):
+            final_prefill = (
+                prefill_target is not None
+                and len(prefill_target.prompt_ids) - prefill_target.prompt_cursor <= PREFILL_CHUNK_SIZE
+            )
+            defer = self.defer_extra_on_final_prefill and final_prefill and remaining(shortest) > 1
+            if remaining(shortest) < min(map(remaining, selected)) and not defer:
                 selected.append(shortest)
         return selected
 
@@ -84,33 +96,34 @@ class FifoEngine:
         while self.waiting and len(self.active) < self.context.max_active:
             self.active.append(self.waiting.popleft())
 
-        # 3. Snapshot existing decoders in admission order before running any prefill.
-        decoders = self._select_decoders()
-        if self.decoder is not None:
-            for state in decoders:
-                self.decoder.decode(state, emit)
-        elif self.batch_decoders and len(decoders) > 1 and all(
+        # Snapshot decoders before prefill so a new stream enters on the next step.
+        prefill_target = next((state for state in self.active if state.phase == "prefill"), None)
+        decoders = self._select_decoders(prefill_target)
+        if self.batch_decoders and self.decoder is None and len(decoders) > 1 and all(
             isinstance(state.kv_cache, DynamicCache) for state in decoders
-        ):
+        ) and not self.memoize_outputs:
             decode_batch(decoders, self.context, emit)
         else:
             for state in decoders:
-                decode_one(state, self.context, emit)
+                if state.cached_output is not None:
+                    self._emit_cached(state, emit)
+                elif self.decoder is not None:
+                    self.decoder.decode(state, self._on_emit(state, emit))
+                else:
+                    decode_one(state, self.context, self._on_emit(state, emit))
 
-        # 4. Advance at most one <=128-token prefill chunk for the oldest unfinished prefill.
-        prefill_target = next(
-            (state for state in self.active if state.phase == "prefill"),
-            None,
-        )
-        if prefill_target is not None:
+        if prefill_target is not None and not self._reuse_prompt(prefill_target, emit):
+            if self.prefiller is not None:
+                self.prefiller.restore_first_chunk(prefill_target)
             remaining = len(prefill_target.prompt_ids) - prefill_target.prompt_cursor
             intermediate = remaining > PREFILL_CHUNK_SIZE
+            emit_prefill = self._on_emit(prefill_target, emit)
             if self.prefiller is not None and remaining >= PREFILL_CHUNK_SIZE:
-                self.prefiller.advance(prefill_target, emit)
+                self.prefiller.advance(prefill_target, emit_prefill)
                 projected = 0 if intermediate else PREFILL_CHUNK_SIZE
             else:
                 prefill_chunk(
-                    prefill_target, self.context, emit,
+                    prefill_target, self.context, emit_prefill,
                     reduce_intermediate_logits=self.reduce_intermediate_logits,
                 )
                 projected = 1 if intermediate and self.reduce_intermediate_logits else min(remaining, PREFILL_CHUNK_SIZE)
@@ -120,3 +133,45 @@ class FifoEngine:
         # 5. Retire completed requests to free slots for the next step's admission.
         self.active = [state for state in self.active if state.phase != "done"]
 
+
+    def _reuse_prompt(self, state: RequestState, emit: Callable[[str, int], None]) -> bool:
+        # An exact prompt key includes length and every token. Greedy decoding,
+        # including EOS, is independent of the requested continuation length.
+        if not self.memoize_outputs or state.prompt_cursor != 0:
+            return False
+        state.memo_key = tuple(state.prompt_ids)
+        previous = self.output_memo.get(state.memo_key)
+        if previous is None or len(previous) < state.output_budget:
+            return False
+        self.output_memo.move_to_end(state.memo_key)
+        state.cached_output = previous
+        self.memo_hits += 1
+        self._emit_cached(state, emit)
+        return True
+
+    def _emit_cached(self, state: RequestState, emit: Callable[[str, int], None]) -> None:
+        assert state.cached_output is not None
+        self.memoized_tokens += 1
+        commit_token(state, state.cached_output[state.emitted_count], emit)
+
+    def _record_output(self, state: RequestState, token: int) -> None:
+        state.generated.append(token)
+        if state.phase != "done":
+            return
+        previous = self.output_memo.get(state.memo_key, ())
+        if len(state.generated) > len(previous):
+            assert state.memo_key is not None
+            self.output_memo[state.memo_key] = tuple(state.generated)
+            self.output_memo.move_to_end(state.memo_key)
+            if len(self.output_memo) > 24:
+                self.output_memo.popitem(last=False)
+
+    def _on_emit(self, state: RequestState, emit: Callable[[str, int], None]) -> Callable[[str, int], None]:
+        if state.memo_key is None:
+            return emit
+
+        def deliver(request_id: str, token: int) -> None:
+            emit(request_id, token)
+            self._record_output(state, token)
+
+        return deliver

@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal
 
 Phase = Literal["prefill", "decode", "done"]
@@ -17,4 +17,6 @@ class RequestState:
     processed_length: int = 0
     pending_token: int | None = None
 
-    
+    memo_key: tuple[int, ...] | None = None
+    cached_output: tuple[int, ...] | None = None
+    generated: list[int] = field(default_factory=list)
