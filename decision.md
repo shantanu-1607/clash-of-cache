@@ -915,3 +915,32 @@ silently rewriting its history. Planned checks are not passing checks.
   repeatedly increased tail latency when it split frequently. The raw
   T4 replays, source archive, and verification are stored locally in
   `results/short-outlier-0e1f7be/`.
+
+## D046 — Reject unpadded attention inside the decode batch
+
+- **Date:** 28 December 2026
+- The candidate used a Qwen2 attention backend that invoked SDPA on the
+  short row's visible K/V suffix when its history was at most a quarter
+  of every peer's. All five requests still shared one model forward in
+  the known replay. All 38 existing local tests and the focused Qwen2
+  CPU test passed.
+- The known fifth-token replay still emitted 22 in the incumbent and
+  candidate, using both rebuilt and live-captured states. The serial
+  reference emitted 19. The candidate ran all 28 short-row attention
+  calls with five real positions and zero padding.
+- The candidate matched 9,690 of 9,927 reference tokens in 36 of 42
+  held-out replays across seeds `803116` and `187782`. The incumbent
+  had the same match counts. Serial FIFO matched every token. The
+  candidate used unpadded short-row attention on 425 held-out steps.
+- All 54 timing replays matched the oracle. On the frequent-trigger
+  delayed-arrival trace, the candidate used the path 19 times per
+  round. The median worst gap was 105.475 ms versus 93.322 and
+  88.649 ms for the two incumbent arms. Paired median gaps grew
+  13.02% and 14.42%, with the candidate winning two and zero of six
+  comparisons. Public Burst's paired median time to first token grew
+  3.15% and 3.96%. Public Pressure's median worst gap of 128.044 ms
+  fell between the incumbent medians of 105.683 and 142.740 ms.
+- Retain the current engine. The attention-only change failed the
+  known and fresh exactness checks and added latency on the
+  frequent-trigger trace. Save the candidate, raw results and local
+  verification under `results/attention-outlier-7b6ef1b/`.
