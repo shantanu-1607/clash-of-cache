@@ -1019,3 +1019,21 @@ silently rewriting its history. Planned checks are not passing checks.
   previous unpadded-attention path as a separate control. Run from rebuilt
   and live-captured caches. Save the evidence under
   `results/single-row-qkv-3f9c9ee/`. Keep the engine unchanged.
+
+- **T4 outcome:** The native singleton picked 19 after an exact tie at
+  19.203125. The incumbent batch still picked 22 after the short row's
+  first-layer query, key and value were computed alone and substituted.
+  The unpadded-attention control also picked 22, both with and without
+  the substitution. The affected score remained 19.21875 for token 22 in
+  all four batch variants. Rebuilt and live-captured caches agreed.
+- The swap restored the target's first-layer query and visible K/V inputs
+  to attention bit for bit and preserved every peer's logits. In the
+  current padded batch the first remaining difference was the attention
+  output. With short-row attention unpadded, that output matched the
+  singleton bit for bit. The following output projection was the first
+  remaining difference, at 15 of 1,536 elements with rebuilt caches and
+  18 of 1,536 with live caches.
+- **Decision:** The layer-one Q/K/V substitution is insufficient for this
+  failure, even when combined with unpadded short-row attention. Retain
+  the engine unchanged. Preserve the verified source, scores and per-stage
+  differences under the D049 snapshot.
