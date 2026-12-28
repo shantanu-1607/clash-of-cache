@@ -292,6 +292,7 @@ def run_practice_suite(
                     "batch_decoders": False,
                     "graph_prefill": variant != "baseline" and str(context.device).startswith("cuda"),
                     "decode_window": 4 if variant != "baseline" else context.max_active,
+                    "shortest_overflow_if_queued": variant != "baseline",
                     "graph_decode": variant == "optimized" and str(context.device).startswith("cuda"),
                 }
                 for variant in variant_list

@@ -41,6 +41,20 @@ class FifoEngine:
         self.waiting: deque[RequestState] = deque()
         self.active: list[RequestState] = []
 
+    def _select_decoders(self) -> list[RequestState]:
+        ready = [state for state in self.active if state.phase == "decode"]
+        selected = ready[:self.decode_window]
+        if self.waiting and len(ready) > self.decode_window:
+            # A short decoder can release an admission slot before any of
+            # the older streams. Spend at most one extra forward per step.
+            def remaining(state: RequestState) -> int:
+                return state.output_budget - state.emitted_count
+
+            shortest = min(ready[self.decode_window:], key=remaining)
+            if remaining(shortest) < min(map(remaining, selected)):
+                selected.append(shortest)
+        return selected
+
     def step(
         self,
         arrivals: list[Request],
@@ -71,9 +85,7 @@ class FifoEngine:
             self.active.append(self.waiting.popleft())
 
         # 3. Snapshot existing decoders in admission order before running any prefill.
-        decoders = [state for state in self.active if state.phase == "decode"]
-        # Finish older streams first while still giving new prompts a prefill turn.
-        decoders = decoders[:self.decode_window]
+        decoders = self._select_decoders()
         if self.decoder is not None:
             for state in decoders:
                 self.decoder.decode(state, emit)

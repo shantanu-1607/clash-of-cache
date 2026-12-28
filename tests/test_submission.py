@@ -71,6 +71,31 @@ class TestSubmission(unittest.TestCase):
         self.assertEqual(len(output["8"]), 9)
         self.assertEqual(len(output["9"]), 9)
 
+    def test_short_decoder_can_free_a_slot_while_older_streams_continue(self):
+        requests = [
+            {"request_id": str(i), "arrival_ms": 0.0, "prompt_ids": [i + 1], "output_tokens": n}
+            for i, n in enumerate([32, 32, 32, 32, 12, 2, 2, 12, 1])
+        ]
+        for variant in ("optimized", "ablation"):
+            with self.subTest(variant=variant):
+                engine = make_engine(make_context(ProjectionSpy()), variant)
+                trace = []
+                for step in range(9):
+                    emitted = []
+                    engine.step(requests if step == 0 else [], lambda rid, _: emitted.append(rid))
+                    trace.append(emitted)
+                    self.assertLessEqual(len(engine.active), 8)
+                # The first short decoder is overtaken by a one-token remainder.
+                self.assertEqual(trace[5], ["0", "1", "2", "3", "4", "5"])
+                self.assertEqual(trace[6], ["0", "1", "2", "3", "5", "6"])
+                self.assertEqual(trace[7], ["0", "1", "2", "3", "7"])
+                self.assertEqual(trace[8], ["0", "1", "2", "3", "8"])
+                remaining, _ = run_until_done(engine, [])
+                for req in requests:
+                    rid = req["request_id"]
+                    self.assertEqual(sum(rid in row for row in trace) + len(remaining.get(rid, [])),
+                                     req["output_tokens"])
+
     def test_rejects_unknown_variant(self):
         with self.assertRaisesRegex(ValueError, "Unsupported variant"):
             make_engine(make_context(FakeTarget()), "baseline")
