@@ -26,7 +26,12 @@ class GraphPrefill:
                 graph = torch.cuda.CUDAGraph()
                 graph.capture_begin()
                 try:
-                    outputs = target.model(input_ids=self.input_ids, past_key_values=cache, use_cache=True)
+                    # Eager SDPA uses its native causal path on the first chunk.
+                    # Capture would otherwise materialize a mask and change FP16 results.
+                    outputs = target.model(
+                        input_ids=self.input_ids, past_key_values=cache, use_cache=True,
+                        attention_mask={"full_attention": None} if not self.chunks else None,
+                    )
                 finally:
                     graph.capture_end()
                 self.chunks.append((graph, outputs.last_hidden_state, tuple(cache)))

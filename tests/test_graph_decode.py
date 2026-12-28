@@ -5,6 +5,7 @@ import torch
 from transformers import Qwen2Config, Qwen2ForCausalLM
 
 from engine.graph_decode import _finish, _project
+from engine.graph_prefill import GraphPrefill
 from engine.model_ops import decode_one, prefill_chunk
 from engine.state import RequestState
 from submission import make_engine
@@ -37,6 +38,23 @@ class SingletonDecodeTest(unittest.TestCase):
         actual = _finish(layer, hidden, attended.transpose(1, 2).reshape_as(hidden))
         expected = layer(hidden, position_embeddings=rotation, past_key_values=cache)
         self.assertTrue(torch.equal(actual, expected))
+
+    @unittest.skipUnless(torch.cuda.is_available(), "CUDA graph replay requires a GPU")
+    def test_first_prefill_graph_preserves_eager_causal_attention(self):
+        target = tiny_model().half().cuda()
+        attention = target.model.layers[0].self_attn
+        observed = []
+
+        def record_attention_mask(_module, _args, kwargs):
+            observed.append((torch.cuda.is_current_stream_capturing(), kwargs["attention_mask"] is None))
+
+        with attention.register_forward_pre_hook(record_attention_mask, with_kwargs=True):
+            GraphPrefill(target)
+
+        eager = [uses_native_causal for captured, uses_native_causal in observed if not captured]
+        graphs = [uses_native_causal for captured, uses_native_causal in observed if captured]
+        self.assertEqual(eager, [True, False])
+        self.assertEqual(graphs, [True, False, False, False, False, False])
 
     @unittest.skipUnless(torch.cuda.is_available(), "CUDA graph replay requires a GPU")
     def test_repeated_capture_releases_old_pools(self):
