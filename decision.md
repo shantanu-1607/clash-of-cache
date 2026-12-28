@@ -1008,3 +1008,14 @@ silently rewriting its history. Planned checks are not passing checks.
   verifier under the D048 snapshot. The next focused replay could replace
   the first layer's short-row projections with their singleton outputs
   to test whether those differences are sufficient to explain the flip.
+
+## D049 — Replay with singleton first-layer projections
+
+- **Date:** 28 December 2026
+- **Diagnostic plan:** Replay the D048 fifth-token case. Substitute only the
+  short row's first-layer Q/K/V outputs, computed by the native projection
+  modules for the identical singleton input. Verify the substitution and
+  check the other requests' scores. Test the current batch and use the
+  previous unpadded-attention path as a separate control. Run from rebuilt
+  and live-captured caches. Save the evidence under
+  `results/single-row-qkv-3f9c9ee/`. Keep the engine unchanged.
