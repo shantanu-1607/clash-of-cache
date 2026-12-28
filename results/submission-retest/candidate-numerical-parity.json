@@ -1,0 +1,54 @@
+{
+  "checks": {
+    "token_checks": 161,
+    "cache_state_checks": 161,
+    "tensor_checks": 9016
+  },
+  "differences": [],
+  "prompt_lengths": [
+    1,
+    2,
+    127,
+    128,
+    129,
+    255,
+    256,
+    257,
+    383,
+    384,
+    385,
+    511,
+    512,
+    513,
+    639,
+    640,
+    641,
+    767,
+    768
+  ],
+  "environment": {
+    "gpu": "Tesla T4",
+    "torch": "2.12.0+cu126",
+    "torchvision": "0.27.0+cu126",
+    "transformers": "5.15.1",
+    "cuda": "12.6",
+    "python": "3.13.18",
+    "platform": "Linux-6.6.159+-x86_64-with-glibc2.39",
+    "model": "Qwen/Qwen2.5-1.5B",
+    "target_revision": "8faed761d45a263340a0528343f099c05c9a4323",
+    "dtype": "torch.float16",
+    "attention": "sdpa",
+    "git_commit": "38652deb3daa467417c7f2803f9997f672e35795",
+    "git_dirty": false
+  },
+  "forced_eos_and_argmax_ties": {
+    "requests": 8,
+    "tokens": 28,
+    "tie_winner_and_eos_id": 0
+  },
+  "provenance": {
+    "base_commit": "38652deb3daa467417c7f2803f9997f672e35795",
+    "first_chunk_attention_fix": "b79d53b4c38d46ff180de1266f6e85311681dc15",
+    "method": "The diagnostic applied the first-chunk attention fix at runtime to the base checkout."
+  }
+}

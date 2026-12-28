@@ -1,0 +1,102 @@
+{
+  "checks": [
+    {
+      "fixture": "first-token-regression-691",
+      "variant": "optimized",
+      "requests": 1,
+      "tokens": 12,
+      "latest_commit_ms": 241.120537
+    },
+    {
+      "fixture": "first-token-regression-691",
+      "variant": "optimized",
+      "requests": 1,
+      "tokens": 12,
+      "latest_commit_ms": 241.627307
+    },
+    {
+      "fixture": "first-token-regression-691",
+      "variant": "optimized",
+      "requests": 1,
+      "tokens": 12,
+      "latest_commit_ms": 246.377758
+    },
+    {
+      "fixture": "first-token-regression-691",
+      "variant": "ablation",
+      "requests": 1,
+      "tokens": 12,
+      "latest_commit_ms": 439.573766
+    },
+    {
+      "fixture": "first-token-regression-691",
+      "variant": "ablation",
+      "requests": 1,
+      "tokens": 12,
+      "latest_commit_ms": 423.345556
+    },
+    {
+      "fixture": "first-token-regression-691",
+      "variant": "ablation",
+      "requests": 1,
+      "tokens": 12,
+      "latest_commit_ms": 531.559854
+    },
+    {
+      "fixture": "minimum-shape-at-max-release",
+      "variant": "optimized",
+      "requests": 1,
+      "tokens": 1,
+      "latest_commit_ms": 5039.269031
+    },
+    {
+      "fixture": "chunk-boundaries-full-queue",
+      "variant": "optimized",
+      "requests": 24,
+      "tokens": 228,
+      "latest_commit_ms": 6824.039342
+    },
+    {
+      "fixture": "eight-nine-slots-and-idle-gaps",
+      "variant": "optimized",
+      "requests": 13,
+      "tokens": 24,
+      "latest_commit_ms": 5287.647773
+    },
+    {
+      "fixture": "full-output-identical-and-near-prompts",
+      "variant": "optimized",
+      "requests": 9,
+      "tokens": 576,
+      "latest_commit_ms": 13320.941564
+    },
+    {
+      "fixture": "min-count-late-steady-prefill",
+      "variant": "optimized",
+      "requests": 5,
+      "tokens": 121,
+      "latest_commit_ms": 3065.847368
+    },
+    {
+      "fixture": "queued-one-two-and-three-token-jobs",
+      "variant": "optimized",
+      "requests": 24,
+      "tokens": 292,
+      "latest_commit_ms": 7676.719203
+    },
+    {
+      "fixture": "max-requests-prompts-and-budgets",
+      "variant": "optimized",
+      "requests": 24,
+      "tokens": 1536,
+      "latest_commit_ms": 39556.086943
+    },
+    {
+      "fixture": "drain-and-restart-at-offset-5000",
+      "variant": "optimized",
+      "requests": 8,
+      "tokens": 53,
+      "latest_commit_ms": 5747.605109
+    }
+  ]
+}

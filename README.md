@@ -4,12 +4,12 @@
 
 | Public T4 result | Baseline | Optimized | Speedup |
 | --- | ---: | ---: | ---: |
-| Burst p95 time to first token | 7,712.92 ms | **3,167.01 ms** | **2.44×** |
-| Streaming Pressure p95 worst steady-stream gap | 375.07 ms | **141.11 ms** | **2.66×** |
+| Burst p95 time to first token | 8,416.60 ms | **3,275.72 ms** | **2.57×** |
+| Streaming Pressure p95 worst steady-stream gap | 440.40 ms | **138.81 ms** | **3.17×** |
 
-All **18 public replays** passed exactness across baseline, optimized, and ablation, with **5,472 exact tokens**. The optimized engine matched **13,566 of 13,566 tokens** across **39 replays**, including the public, regression, rehearsal, scheduler, and maximum-load tests. Both public latency metrics reached the scoring cap and passed their timing guards. Official scores depend on eight hidden traces timed by the judge driver. [Raw public results](results/practice.json) · [Scoring rules](evaluation.md)
+The corrected engine and its controls matched **8,375 of 8,375 tokens across 32 T4 replays**. The 18 public replays accounted for 5,472 tokens. The optimized variant reached both public latency scoring caps. The remaining 14 replays covered a first-token regression and eight boundary cases. The eight official hidden traces and judge-driver timings remain untested. [Raw public results](results/practice.json) · [Scoring rules](evaluation.md)
 
-[Architecture](#architecture) · [Results](#public-benchmark-results) · [Stress tests](#additional-validation) · [Reproduce](#reproduce-the-benchmark) · [Live check](#live-check)
+[Architecture](#architecture) · [Results](#public-benchmark-results) · [Correctness fix](#first-chunk-correctness-fix) · [Stress tests](#additional-validation) · [Reproduce](#reproduce-the-benchmark) · [Live check](#live-check)
 
 ## The challenge
 
@@ -44,8 +44,9 @@ sequenceDiagram
     participant O as Driver
 
     opt Prompt contains a full chunk
-        loop Full 128-token chunks
-            F->>F: Replay backbone
+        F->>F: Replay first chunk with native causal SDPA
+        loop Later full 128-token chunks
+            F->>F: Replay backbone with the cache-aware mask
         end
         F->>K: Copy KV after last full chunk
     end
@@ -65,7 +66,7 @@ sequenceDiagram
     end
 ```
 
-- **Prefill.** The graph processes full 128-token chunks at the same shapes and positions as the reference. It skips the vocabulary head on intermediate chunks. Prefill uses reusable graph buffers while one request owns the prefill turn. Before a short tail or decode, the engine materializes a request-owned dynamic key/value (KV) cache. A short final chunk runs eagerly. [Prefill graphs](engine/graph_prefill.py) · [Eager operations](engine/model_ops.py)
+- **Prefill.** The graph processes full 128-token chunks at the same shapes and positions as the reference. The first chunk uses native causal SDPA, and later chunks use the cache-aware mask. The graph skips the vocabulary head on intermediate chunks. Prefill uses reusable graph buffers while one request owns the prefill turn. Before a short tail or decode, the engine materializes a request-owned dynamic key/value (KV) cache. A short final chunk runs eagerly. [Prefill graphs](engine/graph_prefill.py) · [Eager operations](engine/model_ops.py)
 - **Decode.** Graphs replay the fixed-shape Qwen2 operations. Eager scaled dot-product attention (SDPA) uses each request’s actual unpadded history and position. The replay uses the reference’s FP16 weights, singleton shapes, and greedy argmax. The engine emits the lowest token ID on a score tie and continues through end-of-sequence tokens until the output budget is met. [Decode graphs](engine/graph_decode.py) · [Serial oracle](benchmark/oracle.py)
 - **Replay lifetime.** The factory clears unused CUDA allocator blocks before graph capture. The queue, request KV caches, and graph buffers start fresh for every replay. Capture and warmup happen outside the latency clock. The CPU path runs eager operations for local checks. [Adapter](submission.py) · [Replay driver](benchmark/replay.py)
 
@@ -81,50 +82,78 @@ The public ablation changes **decode graph replay** alone. Each cell below summa
 
 | Workload | Variant | Exact requests | p95 TTFT (ms) | p95 steady gap (ms) | Makespan (ms) | Peak allocated (MiB) |
 | --- | --- | --- | --- | --- | --- | --- |
-| Burst | Baseline | 100% | 7,712.916 | — | 11,696.442 | 3,071.021 |
-| Burst | Optimized | 100% | 3,167.010 | — | 6,548.968 | 3,162.331 |
-| Burst | Ablation | 100% | 5,002.438 | — | 11,513.599 | 3,153.981 |
-| Pressure | Baseline | 100% | 12,530.122 | 375.067 | 13,943.714 | 3,080.755 |
-| Pressure | Optimized | 100% | 6,706.052 | 141.110 | 8,150.642 | 3,210.784 |
-| Pressure | Ablation | 100% | 10,982.946 | 305.630 | 13,125.559 | 3,202.434 |
+| Burst | Baseline | 100% | 8,416.596 | — | 11,790.095 | 3,071.021 |
+| Burst | Optimized | 100% | 3,275.720 | — | 6,679.163 | 3,162.331 |
+| Burst | Ablation | 100% | 5,539.921 | — | 11,434.408 | 3,153.981 |
+| Pressure | Baseline | 100% | 12,523.182 | 440.401 | 13,918.539 | 3,080.755 |
+| Pressure | Optimized | 100% | 6,664.847 | 138.807 | 8,106.584 | 3,210.784 |
+| Pressure | Ablation | 100% | 11,018.377 | 250.724 | 13,253.547 | 3,202.434 |
 
-Optimized and ablation were latency-eligible on both workloads. For the submitted optimized variant, makespan was **56.0%** of baseline on Burst and **58.5%** on Pressure. Pressure p95 TTFT was **53.5%** of baseline. All are within the applicable **125%** limits. Applying the scoring formula to this public pair yields **30/30** exactness and **20/20** on each latency metric. That **70/70** is a public-practice equivalent. [Raw public results](results/practice.json) · [Scoring rules](evaluation.md)
+Optimized and ablation were latency-eligible on both workloads. For the submitted optimized variant, makespan was **56.7%** of baseline on Burst and **58.2%** on Pressure. Pressure p95 TTFT was **53.2%** of baseline. All are within the applicable **125%** limits. Applying the scoring formula to this public pair yields **30/30** exactness and **20/20** on each latency metric. That **70/70** is a public-practice equivalent. [Raw public results](results/practice.json) · [Scoring rules](evaluation.md)
 
 <details>
 <summary>All 18 public trials</summary>
 
 | Workload | Variant | Trial | Exact requests | p95 TTFT (ms) | p95 steady gap (ms) | Makespan (ms) | Peak allocated (MiB) |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Burst | Baseline | 1 | 12/12 | 7,712.916 | — | 11,696.442 | 3,071.021 |
-| Burst | Baseline | 2 | 12/12 | 7,789.115 | — | 11,894.686 | 3,071.021 |
-| Burst | Baseline | 3 | 12/12 | 7,644.163 | — | 11,583.035 | 3,071.021 |
-| Burst | Optimized | 1 | 12/12 | 3,087.683 | — | 6,399.783 | 3,162.331 |
-| Burst | Optimized | 2 | 12/12 | 3,167.010 | — | 6,548.968 | 3,162.331 |
-| Burst | Optimized | 3 | 12/12 | 3,287.440 | — | 6,711.783 | 3,162.331 |
-| Burst | Ablation | 1 | 12/12 | 5,435.336 | — | 11,150.014 | 3,153.981 |
-| Burst | Ablation | 2 | 12/12 | 4,919.995 | — | 11,545.219 | 3,153.981 |
-| Burst | Ablation | 3 | 12/12 | 5,002.438 | — | 11,513.599 | 3,153.981 |
-| Pressure | Baseline | 1 | 12/12 | 12,528.718 | 375.067 | 13,943.204 | 3,080.755 |
-| Pressure | Baseline | 2 | 12/12 | 12,698.871 | 466.107 | 14,106.007 | 3,080.755 |
-| Pressure | Baseline | 3 | 12/12 | 12,530.122 | 371.341 | 13,943.714 | 3,080.755 |
-| Pressure | Optimized | 1 | 12/12 | 6,673.583 | 139.263 | 8,111.837 | 3,210.784 |
-| Pressure | Optimized | 2 | 12/12 | 6,765.631 | 141.110 | 8,219.871 | 3,210.784 |
-| Pressure | Optimized | 3 | 12/12 | 6,706.052 | 142.642 | 8,150.642 | 3,210.784 |
-| Pressure | Ablation | 1 | 12/12 | 10,893.775 | 302.827 | 12,958.521 | 3,202.434 |
-| Pressure | Ablation | 2 | 12/12 | 11,303.922 | 321.762 | 13,497.195 | 3,202.434 |
-| Pressure | Ablation | 3 | 12/12 | 10,982.946 | 305.630 | 13,125.559 | 3,202.434 |
+| Burst | Baseline | 1 | 12/12 | 8,396.977 | — | 11,738.084 | 3,071.021 |
+| Burst | Baseline | 2 | 12/12 | 8,537.710 | — | 11,890.949 | 3,071.021 |
+| Burst | Baseline | 3 | 12/12 | 8,416.596 | — | 11,790.095 | 3,071.021 |
+| Burst | Optimized | 1 | 12/12 | 3,310.826 | — | 6,766.187 | 3,162.331 |
+| Burst | Optimized | 2 | 12/12 | 3,275.720 | — | 6,679.163 | 3,162.331 |
+| Burst | Optimized | 3 | 12/12 | 3,250.094 | — | 6,653.474 | 3,162.331 |
+| Burst | Ablation | 1 | 12/12 | 5,001.049 | — | 11,434.408 | 3,153.981 |
+| Burst | Ablation | 2 | 12/12 | 5,539.921 | — | 11,334.855 | 3,153.981 |
+| Burst | Ablation | 3 | 12/12 | 5,642.357 | — | 11,479.195 | 3,153.981 |
+| Pressure | Baseline | 1 | 12/12 | 12,456.239 | 440.401 | 13,853.007 | 3,080.755 |
+| Pressure | Baseline | 2 | 12/12 | 12,685.702 | 456.225 | 14,062.702 | 3,080.755 |
+| Pressure | Baseline | 3 | 12/12 | 12,523.182 | 430.135 | 13,918.539 | 3,080.755 |
+| Pressure | Optimized | 1 | 12/12 | 6,680.921 | 138.807 | 8,128.087 | 3,210.784 |
+| Pressure | Optimized | 2 | 12/12 | 6,658.151 | 139.793 | 8,106.584 | 3,210.784 |
+| Pressure | Optimized | 3 | 12/12 | 6,664.847 | 138.093 | 8,105.447 | 3,210.784 |
+| Pressure | Ablation | 1 | 12/12 | 11,106.326 | 250.724 | 13,253.547 | 3,202.434 |
+| Pressure | Ablation | 2 | 12/12 | 10,610.823 | 221.878 | 13,272.813 | 3,202.434 |
+| Pressure | Ablation | 3 | 12/12 | 11,018.377 | 284.663 | 13,171.818 | 3,202.434 |
 
 </details>
 
 ### What the measurements show
 
-- **Decode replay.** With prefill and scheduling fixed, enabling graph decode reduced median Burst p95 TTFT from **5,002.44 to 3,167.01 ms** and the Pressure steady gap from **305.63 to 141.11 ms**. The two variants recorded identical prefill counters.
+- **Decode replay.** With prefill and scheduling fixed, enabling graph decode reduced median Burst p95 TTFT from **5,539.92 to 3,275.72 ms** and the Pressure steady gap from **250.72 to 138.81 ms**. The two variants recorded identical prefill counters.
 - **Prompt projection.** On Burst, optimized and ablation projected **1,536** prompt positions per trial versus **3,840** in the baseline, over the same 18 intermediate chunks. On Pressure, they projected **1,536** versus **6,656** over the same 40 intermediate chunks.
-- **Scheduling cost.** Pressure optimized trial 2 had a steady gap of **141.110 ms** from token 22 to token 23 on `s0`. In the same replay, delayed request `p2` waited **3,172.896 ms** from token one to token two. The steady metric covers only the four designated streams. Later streams can pause while earlier decoders occupy the window. [Inspect the callbacks](#live-check) · [Raw public results](results/practice.json)
+- **Scheduling cost.** Pressure optimized trial 1 had a steady gap of **138.807 ms** from token 19 to token 20 on `s3`. In the same replay, delayed request `p2` waited **3,131.613 ms** between its first two tokens. The steady metric covers the four designated streams. Later streams can pause while earlier decoders occupy the window. [Inspect the callbacks](#live-check) · [Raw public results](results/practice.json)
+
+## First-chunk correctness fix
+
+Transformers materialized an explicit causal mask during CUDA capture for the first 128-token chunk. The eager reference used SDPA’s native causal path for that chunk. The two paths rounded FP16 scores differently. On a valid 128-token prompt, the eager oracle favored token **291** by **0.0078125**, and the original graph emitted **83**. [Synthetic prompt and score comparison](results/submission-retest/mask-scan.json)
+
+The first graph now passes `{"full_attention": None}` to Qwen2, which selects the reference’s native causal SDPA path. Later chunks still construct the mask for their cached history. Optimized and ablation each matched the oracle’s full 12-token sequence in three repeats of the failing prompt. [Prefill fix](engine/graph_prefill.py) · [CUDA regression test](tests/test_graph_decode.py) · [Replay records](results/submission-retest/candidate-edge-retest.json)
+
+- **Logit comparison.** The fixed path matched the eager FP16 logits on **1,024** generated 128-token prompts. On 73 of those prompts, the gap between the oracle’s top two choices was at most 0.0625. [Differential scan](results/submission-retest/mask-scan.json)
+- **Cache and callback checks.** The corrected path matched **9,016 KV tensors** and **161 sampled output tokens** across 19 prompt lengths. A separate small CUDA model forced tied argmax scores and EOS to verify that both variants chose the lowest token ID and honored the full output budget. [Tensor and EOS checks](results/submission-retest/candidate-numerical-parity.json)
 
 ## Additional validation
 
-All additional tests used the same pinned T4 and target. The regression checks revisit three traces where an earlier batched decoder changed output tokens. The fresh synthetic traces cover prompt chunk boundaries, mixed output budgets, repeated and near-matching prefixes, small and full queues, and delayed arrivals.
+The corrected build matched all **2,903 tokens** in these 14 T4 replays. Times below run from replay start to the last callback and include scheduled idle time. The regression row reports the range across both variants. [Replay records](results/submission-retest/candidate-edge-retest.json)
+
+| Case | Exact replays | Matched tokens | Last callback (ms) |
+| --- | ---: | ---: | ---: |
+| 128-token first-token regression | 6 | 72 | 241.121–531.560 |
+| One-token request released at 5,000 ms | 1 | 1 | 5,039.269 |
+| Chunk boundaries with a 24-request queue | 1 | 228 | 6,824.039 |
+| Eight and nine admissions with idle gaps | 1 | 24 | 5,287.648 |
+| Shared-prefix prompts with full output budgets | 1 | 576 | 13,320.942 |
+| Five-request Pressure trace with staggered prefills | 1 | 121 | 3,065.847 |
+| Pressure trace with queued short outputs | 1 | 292 | 7,676.719 |
+| Maximum Pressure envelope | 1 | 1,536 | 39,556.087 |
+| Pressure queue drains and restarts at 5,000 ms | 1 | 53 | 5,747.605 |
+
+The maximum Pressure trace used **24 requests**, **768 prompt tokens** and **64 generated tokens** per request. It matched all **1,536 tokens** and completed in **39.556 s** against the **90 s** deadline.
+
+<details>
+<summary>Earlier scheduler, allocator and rehearsal measurements</summary>
+
+The following development measurements used the same pinned T4 and model before the first-chunk attention fix. The regression checks revisit three traces where an earlier batched decoder changed output tokens. The fresh synthetic traces cover prompt chunk boundaries, mixed output budgets, repeated and near-matching prefixes, small and full queues, and delayed arrivals.
 
 | Test | Exact replays | Matched tokens | Median makespan (ms) |
 | --- | --- | --- | --- |
@@ -157,8 +186,10 @@ Giving the extra turn to a short request reduced median p95 TTFT from **3,481.50
 ### Maximum workload and coverage
 
 - **Maximum-size Burst.** One run of 24 simultaneous requests with 768 prompt tokens and 64 generated tokens each matched all **1,536 tokens**. It completed in **39.766 s** against the **90 s** deadline, with **28.622 s** p95 TTFT and **3,255.24 MiB** peak allocated. This single run measured correctness and deadline headroom.
-- **Total coverage.** Across all variants and tests reported here, **57 replays** matched **18,270 tokens** on **787 request executions**. Optimized accounted for **39 replays**, **13,566 tokens**, and **571 request executions**, including repeat trials. Hidden fixtures and judge IPC timings remain to be measured.
+- **Total coverage.** Across the earlier release’s public and development checks, **57 replays** matched **18,270 tokens** on **787 request executions**. Optimized accounted for **39 replays**, **13,566 tokens**, and **571 request executions**, including repeat trials. Hidden fixtures and judge IPC timings remain to be measured.
 - **Earlier experiments.** Several batching and padding variants changed FP16 projections or attention outputs on targeted tests. The final engine uses unpadded singleton inference. The full experiment log records rejected variants, projection diagnostics, and earlier measurements. [Experiment log](decision.md) · [Singleton transition](decision.md#d050--restore-singleton-inference-and-bound-decode-work)
+
+</details>
 
 ## Reproduce the benchmark
 
@@ -182,7 +213,7 @@ Giving the extra turn to a short request reduced median p95 TTFT from **3,481.50
    python -m benchmark.verify_results --inputs public-inputs.json --results results/practice.json
    ```
 
-The runner regenerates the serial greedy oracle, runs the prescribed warmup before each measurement, and resets peak memory statistics. Timings use the host monotonic clock and timestamp each synchronous callback. The saved JSON includes the environment, source fingerprints, oracle tokens, and per-request `token_ids`, `scheduled_arrival_ms`, and `commit_ms`. It identifies clean measured revision `0fb6cc5ecccc0084b249e6ebceb1202fc55a85af`. The run verified organizer kit integrity locally and the pinned runtime in Colab. [Benchmark runner](benchmark/practice.py) · [Verifier](benchmark/verify_results.py)
+The runner regenerates the serial greedy oracle, runs the prescribed warmup before each measurement, and resets peak memory statistics. Timings use the host monotonic clock and timestamp each synchronous callback. The saved JSON includes the environment, oracle tokens, and per-request `token_ids`, `scheduled_arrival_ms`, and `commit_ms`. The corrected T4 run used an isolated snapshot of `38652de` with the first-chunk fix applied. Its raw JSON records that base and the patched state. The source hashes in `provenance` match the measured engine and benchmark files to fix commit `b79d53b`. The run verified organizer kit integrity locally and the pinned runtime in Colab. [Benchmark runner](benchmark/practice.py) · [Verifier](benchmark/verify_results.py)
 
 | Component | Pin for the measured run |
 | --- | --- |
@@ -214,7 +245,7 @@ python -m benchmark.practice --inputs results/rehearsal-inputs.json --variants o
 python -m benchmark.inspect_trace --inputs results/rehearsal-inputs.json --results results/rehearsal.json
 ```
 
-The inspector checks the raw token IDs against the stored oracle and prints the callback pair behind the steady-stream gap. In the verified rehearsal, Burst matched **32 tokens** and Pressure matched **76 tokens**. Pressure stream `s0` committed tokens 10 and 11 at **831.316 ms** and **949.091 ms**, a **117.775 ms** gap. To reproduce the public callback lookup, run `python -m benchmark.inspect_trace` from the root. [Callback inspector](benchmark/inspect_trace.py)
+The inspector checks the raw token IDs against the stored oracle and prints the callback pair behind the steady-stream gap. In the earlier development rehearsal, Burst matched **32 tokens** and Pressure matched **76 tokens**. Pressure stream `s0` committed tokens 10 and 11 at **831.316 ms** and **949.091 ms**, a **117.775 ms** gap. To reproduce the public callback lookup, run `python -m benchmark.inspect_trace` from the root. [Callback inspector](benchmark/inspect_trace.py)
 
 ## Submission files and credits
 
@@ -223,7 +254,8 @@ The inspector checks the raw token IDs against the stored oracle and prints the 
 | [`submission.py`](submission.py) | Judge adapter exporting `make_engine(context, variant)` |
 | [`engine/`](engine) | Scheduling, prefill graphs, decode graphs, and per-request state |
 | [`requirements.txt`](requirements.txt) | Additional dependency entry point |
-| [`results/practice.json`](results/practice.json) | Original 18-trial evidence from the pinned T4 |
+| [`results/practice.json`](results/practice.json) | Corrected 18-trial evidence from the pinned T4 |
+| [`results/submission-retest/`](results/submission-retest) | Failing prompt, tensor comparison, and corrected edge replays |
 | [`decision.md`](decision.md) | Experiments, regressions, and implementation decisions |
 | `report.pdf` | Separate team-authored 3–5 page submission deliverable, pending |
 
