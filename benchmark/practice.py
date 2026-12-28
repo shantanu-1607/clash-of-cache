@@ -289,7 +289,8 @@ def run_practice_suite(
             "variant_settings": {
                 variant: {
                     "reduce_intermediate_logits": variant != "baseline",
-                    "batch_decoders": variant == "optimized",
+                    "batch_decoders": False,
+                    "graph_decode": variant == "optimized" and str(context.device).startswith("cuda"),
                 }
                 for variant in variant_list
             },

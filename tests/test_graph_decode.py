@@ -1,0 +1,65 @@
+import unittest
+from types import SimpleNamespace
+
+import torch
+from transformers import Qwen2Config, Qwen2ForCausalLM
+
+from engine.graph_decode import _finish, _project
+from engine.model_ops import decode_one, prefill_chunk
+from engine.state import RequestState
+from submission import make_engine
+
+
+def tiny_model():
+    with torch.random.fork_rng(devices=[]):
+        torch.manual_seed(43)
+        return Qwen2ForCausalLM(Qwen2Config(
+            vocab_size=64, hidden_size=32, intermediate_size=64, num_hidden_layers=2,
+            num_attention_heads=4, num_key_value_heads=2, attn_implementation="sdpa",
+        )).eval()
+
+
+class SingletonDecodeTest(unittest.TestCase):
+    @torch.inference_mode()
+    def test_split_layer_matches_qwen_with_nonempty_cache(self):
+        model = tiny_model().model
+        layer = model.layers[0]
+        ids = torch.tensor([[3, 5, 7, 13]])
+        cache = model(input_ids=ids, use_cache=True).past_key_values
+        hidden = model.embed_tokens(torch.tensor([[17]]))
+        rotation = model.rotary_emb(hidden, torch.tensor([[4]]))
+        query, key, value = _project(layer, hidden, rotation)
+        keys, values, _ = next(iter(cache))
+        attended = torch.nn.functional.scaled_dot_product_attention(
+            query, torch.cat([keys, key], dim=-2), torch.cat([values, value], dim=-2),
+            scale=layer.self_attn.scaling, enable_gqa=True,
+        )
+        actual = _finish(layer, hidden, attended.transpose(1, 2).reshape_as(hidden))
+        expected = layer(hidden, position_embeddings=rotation, past_key_values=cache)
+        self.assertTrue(torch.equal(actual, expected))
+
+    @unittest.skipUnless(torch.cuda.is_available(), "CUDA graph replay requires a GPU")
+    def test_graph_reuse_preserves_each_requests_tokens_and_cache(self):
+        context = SimpleNamespace(device="cuda", target=tiny_model().half().cuda(), max_active=8)
+        decoder = make_engine(context, "optimized").decoder
+        pairs = []
+        for length in (1, 129, 768):
+            pair = [RequestState(str(length), [14] * length, 7) for _ in range(2)]
+            for state in pair:
+                while state.phase == "prefill":
+                    prefill_chunk(state, context, lambda *_: None)
+            pairs.append(pair)
+
+        for _ in range(6):
+            for reference, actual in pairs:
+                expected_ids, actual_ids = [], []
+                decode_one(reference, context, lambda _, token: expected_ids.append(token))
+                decoder.decode(actual, lambda _, token: actual_ids.append(token))
+                self.assertEqual(actual_ids, expected_ids)
+                self.assertEqual(actual.processed_length, reference.processed_length)
+                if reference.phase == "done":
+                    self.assertIsNone(actual.kv_cache)
+                else:
+                    for left, right in zip(reference.kv_cache, actual.kv_cache, strict=True):
+                        for x, y in zip(left[:2], right[:2], strict=True):
+                            self.assertTrue(torch.equal(x, y))

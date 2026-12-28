@@ -18,13 +18,18 @@ class FifoEngine:
 
     def __init__(
         self, context: Context, *, reduce_intermediate_logits: bool = False,
-        batch_decoders: bool = False,
+        batch_decoders: bool = False, graph_decode: bool = False,
     ) -> None:
         if context.max_active < 1:
             raise ValueError("context.max_active must be at least 1.")
         self.context = context
         self.reduce_intermediate_logits = reduce_intermediate_logits
         self.batch_decoders = batch_decoders
+        self.decoder = None
+        if graph_decode and str(context.device).startswith("cuda"):
+            from engine.graph_decode import GraphDecoder
+
+            self.decoder = GraphDecoder(context.target)
         self.prefill_counts = {"intermediate_chunks": 0, "projected_prompt_positions": 0}
         self.waiting: deque[RequestState] = deque()
         self.active: list[RequestState] = []
@@ -60,7 +65,10 @@ class FifoEngine:
 
         # 3. Snapshot existing decoders in admission order before running any prefill.
         decoders = [state for state in self.active if state.phase == "decode"]
-        if self.batch_decoders and len(decoders) > 1 and all(
+        if self.decoder is not None:
+            for state in decoders:
+                self.decoder.decode(state, emit)
+        elif self.batch_decoders and len(decoders) > 1 and all(
             isinstance(state.kv_cache, DynamicCache) for state in decoders
         ):
             decode_batch(decoders, self.context, emit)

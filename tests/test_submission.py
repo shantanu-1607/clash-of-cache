@@ -30,7 +30,8 @@ class TestSubmission(unittest.TestCase):
             ablation = make_engine(context, "ablation")
             self.assertTrue(optimized.reduce_intermediate_logits)
             self.assertTrue(ablation.reduce_intermediate_logits)
-            self.assertTrue(optimized.batch_decoders)
+            self.assertFalse(optimized.batch_decoders)
+            self.assertIsNone(optimized.decoder)
             self.assertFalse(ablation.batch_decoders)
             # Leave optimizer state live while running the ablation on the same target.
             optimized.step(requests, lambda _rid, _token: None)

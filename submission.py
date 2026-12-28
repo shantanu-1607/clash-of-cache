@@ -31,5 +31,5 @@ def make_engine(context: Context, variant: Literal["optimized", "ablation"]) -> 
     if variant not in ("optimized", "ablation"):
         raise ValueError(f"Unsupported variant: {variant!r}")
     return FifoEngine(
-        context, reduce_intermediate_logits=True, batch_decoders=variant == "optimized",
+        context, reduce_intermediate_logits=True, graph_decode=variant == "optimized",
     )
