@@ -989,3 +989,22 @@ silently rewriting its history. Planned checks are not passing checks.
   matrix multiplication from how the bias is applied. Save evidence under
   `results/qkv-projection-1513945/`. Keep the engine unchanged during this
   diagnostic.
+
+- **T4 outcome:** Fixed caches and the first captured live batch reproduced
+  the failure. The short row fed the same 1,536 FP16 values into all
+  three first-layer projections. The native five-row result differed
+  from the singleton at 16 of 1,536 query outputs, one of 256 key outputs,
+  and three of 256 value outputs. Replacing the peers with copies of the
+  target input reproduced the original batch result bit for bit across
+  all controls. The standalone projection runs reproduced the original
+  forward outputs exactly.
+- **Precision controls:** Without bias, the native matrix products still
+  differed at 11 query, four key, and one value outputs. The wide product
+  computed in FP64 and rounded to FP16 matched across shapes with and
+  without bias. The test isolates the effect of projection batch shape
+  without identifying the precise kernel or proving that the projection
+  differences alone account for the token flip.
+- **Decision:** Keep the engine unchanged. Save the projection vectors and
+  verifier under the D048 snapshot. The next focused replay could replace
+  the first layer's short-row projections with their singleton outputs
+  to test whether those differences are sufficient to explain the flip.
