@@ -57,7 +57,9 @@ class FifoEngine:
         self.active: list[RequestState] = []
 
     def _select_decoders(self) -> list[RequestState]:
-        ready = [state for state in self.active if state.phase == "decode"]
+        ready = [
+            state for state in self.active if state.phase == "decode" and state.cached_output is None
+        ]
         selected = ready[:self.decode_window]
         if self.waiting and len(ready) > self.decode_window:
             # A short decoder can release an admission slot before any of
@@ -101,6 +103,12 @@ class FifoEngine:
 
         # Snapshot decoders before prefill so a new stream enters on the next step.
         prefill_target = next((state for state in self.active if state.phase == "prefill"), None)
+        # Cached tokens require no GPU work. Advance them independently of
+        # the GPU decode window and emit no more than the callback budget.
+        if self.memoize_outputs:
+            for state in self.active:
+                if state.phase == "decode" and state.cached_output is not None:
+                    self._emit_cached(state, emit)
         decoders = self._select_decoders()
         defer_prefill = False
         if self.separate_slot_release and prefill_target is not None and len(decoders) > self.decode_window:
@@ -119,9 +127,7 @@ class FifoEngine:
             decode_batch(decoders, self.context, emit)
         else:
             for state in decoders:
-                if state.cached_output is not None:
-                    self._emit_cached(state, emit)
-                elif self.decoder is not None:
+                if self.decoder is not None:
                     self.decoder.decode(state, self._on_emit(state, emit))
                 else:
                     decode_one(state, self.context, self._on_emit(state, emit))

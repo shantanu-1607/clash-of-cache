@@ -119,6 +119,25 @@ class TestSubmission(unittest.TestCase):
         self.assertEqual(len(context.target.calls), target_calls)
         self.assertFalse(engine.active)
 
+    def test_cached_continuation_does_not_wait_for_gpu_window(self):
+        engine = make_engine(make_context(FakeTarget()), "optimized")
+        original = {"request_id": "original", "prompt_ids": [10], "output_tokens": 24}
+        oracle, _ = run_until_done(engine, [[original]])
+        busy = [
+            {"request_id": str(i), "prompt_ids": [i + 1], "output_tokens": 64}
+            for i in range(4)
+        ]
+        copied = []
+        for step in range(7):
+            emissions = []
+            engine.step(busy + [{**original, "request_id": "copy"}] if not step else [],
+                        lambda rid, token: emissions.append((rid, token)))
+            cached = [token for rid, token in emissions if rid == "copy"]
+            self.assertEqual(len(cached), 0 if step < 4 else 8)
+            copied.extend(cached)
+        self.assertEqual(copied, oracle["original"])
+        self.assertEqual({state.request_id for state in engine.active}, {"0", "1", "2", "3"})
+
     def test_rejects_unknown_variant(self):
         with self.assertRaisesRegex(ValueError, "Unsupported variant"):
             make_engine(make_context(FakeTarget()), "baseline")
