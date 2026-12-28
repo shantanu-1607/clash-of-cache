@@ -879,3 +879,39 @@ silently rewriting its history. Planned checks are not passing checks.
   incumbent. Retain the current engine and its practice evidence. The
   raw trials, source archive, checksums, and independent verification
   are saved locally under `results/close-call-9d6ee4a/`.
+
+## D045 — Test the 4× split for short decode histories
+
+- **Date:** 28 December 2026
+- Start from the batched engine at `0e1f7be`. Run the shortest request
+  without padding if every other ready request has at least four times
+  its cached history. Process the remaining requests together and
+  emit in the same request order. In a two-row split, both requests
+  use the existing singleton path.
+- Replayed the five rows from D043 on the pinned T4 before opening
+  fresh data. With both rebuilt and live-captured caches, the incumbent
+  emitted 22 for the fifth output token. The candidate and serial
+  oracle emitted 19. The target had zero padding after the split,
+  down from 786 entries. The four peer tokens agreed between both
+  engines and those requests shared a forward.
+- All 38 existing Mac tests and three focused tests passed. The focused
+  cases check the threshold, tied lengths, two-row splitting, emission
+  order, retirement, and cache lengths.
+- On fresh seeds `374801` and `209723`, both batched engines and
+  serial FIFO matched all 10,110 oracle tokens per engine in 42 replays
+  per engine. The candidate split 289 decode steps. It split 11 times
+  per replay on each dedicated short-request trace.
+- After two six-round public comparisons against two identical incumbent
+  arms, all 72 replays matched the oracle. Median paired Burst latency
+  changed by +0.87% and -1.07%. Public Pressure's worst token gap
+  improved by 11.02% and 11.32%. The rule split once per public
+  Pressure replay and zero times on Burst.
+- The repeated delayed-arrival trace from seed `209723` split 19 times
+  per replay. The median worst gap was 130.451 ms versus 97.843 and
+  99.556 ms for the controls, with paired increases of 27.13% and
+  37.83%. The candidate lost five of six pairs against each control.
+  All 18 repeated trials matched the serial oracle.
+- Retain the current engine. The rule corrected the known token but
+  repeatedly increased tail latency when it split frequently. The raw
+  T4 replays, source archive, and verification are stored locally in
+  `results/short-outlier-0e1f7be/`.
