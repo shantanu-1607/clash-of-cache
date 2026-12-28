@@ -957,3 +957,23 @@ silently rewriting its history. Planned checks are not passing checks.
   normalized vector alone and in the original batch. Preserve the local
   snapshot under `results/layer-drift-6a7d35c/`. Engine changes require a
   separate decision after this replay.
+
+- **T4 outcome:** Both reconstructed and live-captured caches reproduced the
+  known flip. The unpadded singleton tied at 19.203125 and chose 19.
+  Padded singleton, current batch, and attention-only batch all gave 22 a
+  score of 19.21875 and chose it. The capture hooks preserved full logits
+  bit for bit. With padding alone, the first difference was the output of
+  SDPA in layer 1. With five rows, the first difference was the layer 1
+  query projection, with 16 of 1,536 values different from the unpadded
+  singleton. The key/value projections also differed in layer 1 before
+  attention, including in the attention-only version. The input
+  normalization matched exactly.
+- With the same final normalized vector scored alone and in both five-row
+  layouts, the scores for 19 and 22 and the selected token stayed the same
+  for every vector. Other vocabulary scores could vary at fixed input.
+  A scoring-layer-only change would leave this token flip in place.
+- **Decision:** Retain the engine unchanged. The exact role of each
+  early-layer difference in the final flip remains unresolved. A focused
+  next diagnostic can compare the batch and singleton Q/K/V calculations
+  while holding their normalized input constant. The raw evidence and
+  independent verification are saved under the diagnostic snapshot.
