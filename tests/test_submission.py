@@ -56,6 +56,21 @@ class TestSubmission(unittest.TestCase):
                     self.assertFalse(engine.waiting)
             self.assertEqual(len(optimized.waiting), size - 8)
 
+    def test_bounded_decode_still_prefills_and_releases_slots(self):
+        requests = [
+            {"request_id": str(i), "arrival_ms": 0.0, "prompt_ids": [i + 1], "output_tokens": 9}
+            for i in range(10)
+        ]
+        engine = make_engine(make_context(ProjectionSpy()), "optimized")
+        for step in range(8):
+            emitted = []
+            engine.step(requests if step == 0 else [], lambda rid, _: emitted.append(rid))
+            self.assertEqual(emitted, [str(i) for i in range(min(step, 4))] + [str(step)])
+        self.assertEqual(len(engine.waiting), 2)
+        output, _ = run_until_done(engine, [])
+        self.assertEqual(len(output["8"]), 9)
+        self.assertEqual(len(output["9"]), 9)
+
     def test_rejects_unknown_variant(self):
         with self.assertRaisesRegex(ValueError, "Unsupported variant"):
             make_engine(make_context(FakeTarget()), "baseline")

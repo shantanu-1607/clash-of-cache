@@ -19,12 +19,19 @@ class FifoEngine:
     def __init__(
         self, context: Context, *, reduce_intermediate_logits: bool = False,
         batch_decoders: bool = False, graph_decode: bool = False,
+        graph_prefill: bool = False, decode_window: int | None = None,
     ) -> None:
         if context.max_active < 1:
             raise ValueError("context.max_active must be at least 1.")
         self.context = context
         self.reduce_intermediate_logits = reduce_intermediate_logits
         self.batch_decoders = batch_decoders
+        self.decode_window = decode_window or context.max_active
+        self.prefiller = None
+        if graph_prefill and str(context.device).startswith("cuda"):
+            from engine.graph_prefill import GraphPrefill
+
+            self.prefiller = GraphPrefill(context.target)
         self.decoder = None
         if graph_decode and str(context.device).startswith("cuda"):
             from engine.graph_decode import GraphDecoder
@@ -65,6 +72,8 @@ class FifoEngine:
 
         # 3. Snapshot existing decoders in admission order before running any prefill.
         decoders = [state for state in self.active if state.phase == "decode"]
+        # Finish older streams first while still giving new prompts a prefill turn.
+        decoders = decoders[:self.decode_window]
         if self.decoder is not None:
             for state in decoders:
                 self.decoder.decode(state, emit)
@@ -84,15 +93,17 @@ class FifoEngine:
         if prefill_target is not None:
             remaining = len(prefill_target.prompt_ids) - prefill_target.prompt_cursor
             intermediate = remaining > PREFILL_CHUNK_SIZE
-            prefill_chunk(
-                prefill_target, self.context, emit,
-                reduce_intermediate_logits=self.reduce_intermediate_logits,
-            )
+            if self.prefiller is not None and remaining >= PREFILL_CHUNK_SIZE:
+                self.prefiller.advance(prefill_target, emit)
+                projected = 0 if intermediate else PREFILL_CHUNK_SIZE
+            else:
+                prefill_chunk(
+                    prefill_target, self.context, emit,
+                    reduce_intermediate_logits=self.reduce_intermediate_logits,
+                )
+                projected = 1 if intermediate and self.reduce_intermediate_logits else min(remaining, PREFILL_CHUNK_SIZE)
             self.prefill_counts["intermediate_chunks"] += int(intermediate)
-            self.prefill_counts["projected_prompt_positions"] += (
-                1 if intermediate and self.reduce_intermediate_logits
-                else min(remaining, PREFILL_CHUNK_SIZE)
-            )
+            self.prefill_counts["projected_prompt_positions"] += projected
 
         # 5. Retire completed requests to free slots for the next step's admission.
         self.active = [state for state in self.active if state.phase != "done"]

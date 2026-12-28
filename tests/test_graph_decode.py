@@ -41,13 +41,19 @@ class SingletonDecodeTest(unittest.TestCase):
     @unittest.skipUnless(torch.cuda.is_available(), "CUDA graph replay requires a GPU")
     def test_graph_reuse_preserves_each_requests_tokens_and_cache(self):
         context = SimpleNamespace(device="cuda", target=tiny_model().half().cuda(), max_active=8)
-        decoder = make_engine(context, "optimized").decoder
+        engine = make_engine(context, "optimized")
+        decoder = engine.decoder
         pairs = []
-        for length in (1, 129, 768):
+        for length in (1, 128, 129, 768):
             pair = [RequestState(str(length), [14] * length, 7) for _ in range(2)]
-            for state in pair:
-                while state.phase == "prefill":
-                    prefill_chunk(state, context, lambda *_: None)
+            reference, candidate = pair
+            while reference.phase == "prefill":
+                prefill_chunk(reference, context, lambda *_: None)
+                if length - candidate.prompt_cursor >= 128:
+                    engine.prefiller.advance(candidate, lambda *_: None)
+                else:
+                    prefill_chunk(candidate, context, lambda *_: None)
+            self.assertEqual(reference.pending_token, candidate.pending_token)
             pairs.append(pair)
 
         for _ in range(6):

@@ -32,4 +32,5 @@ def make_engine(context: Context, variant: Literal["optimized", "ablation"]) -> 
         raise ValueError(f"Unsupported variant: {variant!r}")
     return FifoEngine(
         context, reduce_intermediate_logits=True, graph_decode=variant == "optimized",
+        graph_prefill=True, decode_window=4,
     )

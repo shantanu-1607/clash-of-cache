@@ -1037,3 +1037,24 @@ silently rewriting its history. Planned checks are not passing checks.
   failure, even when combined with unpadded short-row attention. Retain
   the engine unchanged. Preserve the verified source, scores and per-stage
   differences under the D049 snapshot.
+
+## D050 — Restore singleton inference and bound decode work
+
+- The batched engine failed on both queue and mixed-arrival traces. Replace
+  its decode path with singleton CUDA graphs for the fixed-shape portions
+  between attention calls. Each request supplies its own unpadded history.
+- Full prefill chunks run through six captured Qwen2 backbone shapes. FIFO
+  keeps one prompt in prefill at a time. Materialize its own KV before the
+  final short chunk or decode. Advance the oldest four decoders per step
+  so new prefills and established streams wait behind fewer forwards.
+  Later requests can see longer gaps after their first token.
+- Two pinned T4 screens each matched the saved oracle for all 2,204 tokens
+  on both public traces and the three previously failing traces from seeds
+  841537 and 187782. The second screen also matched live singleton KV at
+  nine prompt lengths from 1 through 768. Single-run public Burst TTFT
+  and Pressure gap went from 4779.91 and 191.33 ms on graph decode alone
+  to 2997.47 and 108.07 ms with graph prefill and a bounded decode window.
+  These are development screens. See results/exact-decode/ locally.
+- Next checks are a clean-source public matrix, repeated regression tests,
+  fresh T4 traces and the live rehearsal. The earlier practice JSON belongs
+  to the batched engine until the replacement matrix passes verification.
