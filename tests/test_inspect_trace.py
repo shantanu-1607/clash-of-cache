@@ -43,4 +43,3 @@ class TestInspectTrace(unittest.TestCase):
                      commit_ms={k: [int(k)] for k in tokens})
         lines = inspect_trial(requests, "burst", trial, tokens)
         self.assertIn("p95 TTFT  19  release 0.000 ms  first 19.000 ms  wait 19.000 ms", lines)
-
