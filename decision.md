@@ -1058,3 +1058,19 @@ silently rewriting its history. Planned checks are not passing checks.
 - Next checks are a clean-source public matrix, repeated regression tests,
   fresh T4 traces and the live rehearsal. The earlier practice JSON belongs
   to the batched engine until the replacement matrix passes verification.
+
+## D051 — Verify the singleton engine on the public T4 workloads
+
+- Clean source `cad2afb` matched the independent serial oracle in all
+  18 practice trials. The local check matched the prior oracle, source
+  hashes, 5,472 tokens and callback timestamps, schedules and recomputed
+  summaries. All timing guards passed.
+- Burst median p95 TTFT fell from 8425.30 to 2999.62 ms. Pressure median
+  p95 worst steady gap fell from 401.26 to 115.49 ms. With graph decode
+  disabled, the same prefill and scheduling policy measured 5474.49 and
+  194.48 ms respectively. These are practice results on direct callbacks.
+- A later request can wait behind four older decoders until one completes.
+  In Pressure optimized trial 1, p0 emitted tokens one and two at 888.613
+  and 4483.450 ms. This can delay admissions when all eight slots are
+  occupied. Test a short-request scheduling policy with a queue before
+  deciding whether to retain this release.
