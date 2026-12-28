@@ -87,7 +87,14 @@ optimized replay per workload on a short practice fixture:
 ```sh
 python -m benchmark.rehearsal
 python -m benchmark.practice --inputs results/rehearsal-inputs.json --variants optimized --trials 1 --out results/rehearsal.json
+python -m benchmark.inspect_trace --inputs results/rehearsal-inputs.json --results results/rehearsal.json
 ```
+
+The last command checks every token against the stored oracle, validates the
+arrival schedule and reports the callbacks behind p95 TTFT and the steady
+gap. Token numbers start at one. The largest gap on the other requests is
+shown separately. To inspect the public comparison, run
+`python -m benchmark.inspect_trace` and repeat with `--variant ablation`.
 
 Inspect `workloads.<family>.optimized.trials[0]` for emitted token IDs,
 scheduled arrivals and callback timestamps. Compare with
