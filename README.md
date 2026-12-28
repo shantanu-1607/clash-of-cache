@@ -32,7 +32,7 @@ releasing the runtime. To verify it on the Mac, use the same generated inputs:
 ```
 
 The checked-in [raw evidence](results/practice.json) comes from clean
-revision `cad2afb5ca8046357b3923d987f457b98d3bd4df`. The run verified
+revision `0fb6cc5ecccc0084b249e6ebceb1202fc55a85af`. The run verified
 the organizer kit and synthetic canary on the Mac, then verified the pinned
 runtime in Colab and used the practice supervisor and worker from that
 revision. The JSON records the two preflight checks and source hashes.
@@ -53,14 +53,17 @@ practice runner generates an independent serial oracle before measurement.
 ## Engine and measurement
 
 - [Adapter](submission.py) creates a fresh engine and fresh graph buffers
-  per replay. The baseline advances every ready request by one token with
-  eager forwards and uses full prompt logits. The other two variants share
+  per replay. Before CUDA capture it releases unused allocator blocks from
+  retired graph pools. The baseline advances every ready request by one token
+  with eager forwards and uses full prompt logits. The other two variants share
   the same prefill policy and decode window. The ablation replaces graph
   decoding with ordinary eager decoding.
 - [Scheduler](engine/fifo.py) admits up to eight requests in arrival order.
-  Optimized and ablation advance the four oldest ready decoders, then one
-  prompt chunk. This bounds the work between prefill turns. Newer streams
-  can wait longer for their second token. Slots refill on the next step.
+  Optimized and ablation advance up to four oldest ready decoders. If work
+  is queued, one more decoder gets a turn when it has fewer tokens left
+  than any of those four. This can free a slot sooner. The oldest unfinished
+  prompt then advances by one chunk. Slots refill at the next step.
+  Newer streams can still wait longer for their second token.
 - [Prefill](engine/graph_prefill.py) processes full 128-token chunks in
   order, skipping the vocabulary projection on intermediate chunks. Only
   the oldest unfinished prompt uses the graph scratch space. Its KV tensors

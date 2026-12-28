@@ -1090,3 +1090,19 @@ silently rewriting its history. Planned checks are not passing checks.
   queue is nonempty, grant one extra decode to the shortest remaining
   request outside the window if it can finish before all four older ones.
   Preserve the baseline's full ready list and the oldest prompt's turn.
+
+## D053 — Record the public comparison after the allocator and queue changes
+
+- Colab T4, clean revision `0fb6cc5`. The downloaded 18 trials matched
+  the progress journal and the independent oracle, including all 5,472
+  tokens. Recomputed metrics, guards, source hashes and schedules passed.
+- Median Burst p95 TTFT was 7712.916 ms baseline, 3167.010 ms optimized
+  and 5002.438 ms with eager decoding. Median Pressure p95 steady gap was
+  375.067, 141.110 and 305.630 ms respectively. The optimized makespans
+  were 56.0% and 58.5% of baseline. These are public direct-callback data.
+- Both optimized primary latencies increased relative to D051, while
+  Pressure p95 TTFT decreased. The two experiments ran separately with
+  different baseline times. They do not isolate the scheduling effect.
+  In optimized Pressure trial 2, s0 tokens 22–23 were 141.110 ms apart.
+  The delayed p2 request waited 3172.896 ms between its first two tokens.
+  Use `python -m benchmark.inspect_trace` to inspect these timestamps.
