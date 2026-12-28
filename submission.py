@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Callable, Literal, Protocol, TypedDict
 
+import torch
+
 from engine.fifo import FifoEngine
 
 if TYPE_CHECKING:
@@ -30,6 +32,10 @@ def make_engine(context: Context, variant: Literal["optimized", "ablation"]) -> 
     """Use context.target, context.device, context.eos_id and context.max_active."""
     if variant not in ("optimized", "ablation"):
         raise ValueError(f"Unsupported variant: {variant!r}")
+    if str(context.device).startswith("cuda"):
+        # Retired engines leave reservations in private CUDA graph pools.
+        # Release unused blocks once, before capturing this replay's graphs.
+        torch.cuda.empty_cache()
     return FifoEngine(
         context, reduce_intermediate_logits=True, graph_decode=variant == "optimized",
         graph_prefill=True, decode_window=4,

@@ -39,6 +39,19 @@ class SingletonDecodeTest(unittest.TestCase):
         self.assertTrue(torch.equal(actual, expected))
 
     @unittest.skipUnless(torch.cuda.is_available(), "CUDA graph replay requires a GPU")
+    def test_repeated_capture_releases_old_pools(self):
+        context = SimpleNamespace(device="cuda", target=tiny_model().half().cuda(), max_active=8)
+        reserved = []
+        for _ in range(6):
+            engine = make_engine(context, "optimized")
+            engine.step([dict(request_id="a", prompt_ids=[14] * 128, output_tokens=2)], lambda *_: None)
+            engine.step([], lambda *_: None)
+            torch.cuda.synchronize()
+            reserved.append(torch.cuda.memory_reserved())
+            del engine
+        self.assertLessEqual(max(reserved[2:]), max(reserved[:2]) + 16 * 2**20, reserved)
+
+    @unittest.skipUnless(torch.cuda.is_available(), "CUDA graph replay requires a GPU")
     def test_graph_reuse_preserves_each_requests_tokens_and_cache(self):
         context = SimpleNamespace(device="cuda", target=tiny_model().half().cuda(), max_active=8)
         engine = make_engine(context, "optimized")

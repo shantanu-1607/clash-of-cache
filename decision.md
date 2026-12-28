@@ -1074,3 +1074,19 @@ silently rewriting its history. Planned checks are not passing checks.
   and 4483.450 ms. This can delay admissions when all eight slots are
   occupied. Test a short-request scheduling policy with a queue before
   deciding whether to retain this release.
+
+## D052 — Release retired CUDA graph pools before capture
+
+- The three known failing traces passed all nine replays (4,788 tokens).
+  The two rehearsals, single request and eight-request queue also passed.
+  The ninth-request queue passed once, then two warmups ran out of memory
+  in the same T4 worker. No tokens were emitted in the failed trials.
+- With a fresh engine per warmup, allocated memory returned to 2953 MiB
+  while reserved memory grew by 340 MiB per engine. Python collection did
+  not reduce reservations. Releasing unused allocator blocks reduced them
+  from 4518 to 3154 MiB. Clear unused blocks before each CUDA engine's
+  capture, outside timed replay. Add a repeated-capture regression test.
+- Also test a queue policy in optimized and ablation. When the admission
+  queue is nonempty, grant one extra decode to the shortest remaining
+  request outside the window if it can finish before all four older ones.
+  Preserve the baseline's full ready list and the oldest prompt's turn.
