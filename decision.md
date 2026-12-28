@@ -977,3 +977,15 @@ silently rewriting its history. Planned checks are not passing checks.
   next diagnostic can compare the batch and singleton Q/K/V calculations
   while holding their normalized input constant. The raw evidence and
   independent verification are saved under the diagnostic snapshot.
+
+## D048 — Isolate the first-layer projections on T4
+
+- **Date:** 28 December 2026
+- **Diagnostic plan:** Use the saved fifth-token case from D047. Capture the
+  first-layer normalized input and the original query, key, and value
+  projection outputs. Score the same vector with each projection alone and
+  in the original five-row batch, and check that the hooks preserve the
+  logits. Use no-bias and delayed-rounding controls to distinguish the
+  matrix multiplication from how the bias is applied. Save evidence under
+  `results/qkv-projection-1513945/`. Keep the engine unchanged during this
+  diagnostic.
