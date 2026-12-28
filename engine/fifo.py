@@ -22,6 +22,7 @@ class FifoEngine:
         graph_prefill: bool = False, decode_window: int | None = None,
         memoize_outputs: bool = False, defer_extra_on_final_prefill: bool = False,
         reserve_decode_kv: bool = False, reuse_first_chunk: bool = False,
+        pinned_decode_inputs: bool = False, memo_commit_quantum: int = 1,
     ) -> None:
         if context.max_active < 1:
             raise ValueError("context.max_active must be at least 1.")
@@ -29,6 +30,9 @@ class FifoEngine:
         self.memoize_outputs = memoize_outputs
         self.defer_extra_on_final_prefill = defer_extra_on_final_prefill
         self.output_memo: OrderedDict[tuple[int, ...], tuple[int, ...]] = OrderedDict()
+        if not 1 <= memo_commit_quantum <= 8:
+            raise ValueError("memo_commit_quantum must be between one and eight.")
+        self.memo_commit_quantum = memo_commit_quantum
         self.memo_hits = 0
         self.memoized_tokens = 0
         self.reduce_intermediate_logits = reduce_intermediate_logits
@@ -43,7 +47,9 @@ class FifoEngine:
         if graph_decode and str(context.device).startswith("cuda"):
             from engine.graph_decode import GraphDecoder
 
-            self.decoder = GraphDecoder(context.target, reserve_kv=reserve_decode_kv)
+            self.decoder = GraphDecoder(
+                context.target, reserve_kv=reserve_decode_kv, pinned_inputs=pinned_decode_inputs,
+            )
         self.prefill_counts = {"intermediate_chunks": 0, "projected_prompt_positions": 0}
         self.waiting: deque[RequestState] = deque()
         self.active: list[RequestState] = []
@@ -151,8 +157,10 @@ class FifoEngine:
 
     def _emit_cached(self, state: RequestState, emit: Callable[[str, int], None]) -> None:
         assert state.cached_output is not None
-        self.memoized_tokens += 1
-        commit_token(state, state.cached_output[state.emitted_count], emit)
+        count = min(self.memo_commit_quantum, state.output_budget - state.emitted_count)
+        for _ in range(count):
+            self.memoized_tokens += 1
+            commit_token(state, state.cached_output[state.emitted_count], emit)
 
     def _record_output(self, state: RequestState, token: int) -> None:
         state.generated.append(token)

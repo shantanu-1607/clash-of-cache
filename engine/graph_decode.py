@@ -54,11 +54,13 @@ class GraphDecoder:
     """One engine owns the graphs and their scratch tensors. KV stays per request."""
 
     @torch.inference_mode()
-    def __init__(self, target, *, reserve_kv=False):
+    def __init__(self, target, *, reserve_kv=False, pinned_inputs=False):
         self.reserve_kv = reserve_kv
         model = target.model
         self.layers = model.layers
         self.inputs = torch.zeros((2, 1, 1), dtype=torch.long, device=target.device)
+        self.host_inputs = torch.empty((2, 1, 1), dtype=torch.long, pin_memory=True) if pinned_inputs else None
+        self.host_input_values = self.host_inputs.numpy().reshape(-1) if self.host_inputs is not None else None
         self.attended = model.embed_tokens.weight.new_zeros((1, 1, model.config.hidden_size))
         self.graphs = []
         self.projections = []
@@ -97,7 +99,13 @@ class GraphDecoder:
     @torch.inference_mode()
     def decode(self, state, emit):
         # Keep the same unpadded, causal-mask-free singleton SDPA as Qwen2.
-        self.inputs.copy_(torch.tensor([state.pending_token, state.processed_length]).view(2, 1, 1))
+        if self.host_input_values is None:
+            self.inputs.copy_(torch.tensor([state.pending_token, state.processed_length]).view(2, 1, 1))
+        else:
+            # The previous result.item() waited for replay before this buffer is reused.
+            self.host_input_values[0] = state.pending_token
+            self.host_input_values[1] = state.processed_length
+            self.inputs.copy_(self.host_inputs, non_blocking=True)
         if self.reserve_kv and not isinstance(state.kv_cache, ReservedDecodeCache):
             capacity = state.processed_length + state.output_budget - state.emitted_count
             state.kv_cache = ReservedDecodeCache(state.kv_cache, capacity)
