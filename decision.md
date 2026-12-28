@@ -944,3 +944,16 @@ silently rewriting its history. Planned checks are not passing checks.
   known and fresh exactness checks and added latency on the
   frequent-trigger trace. Save the candidate, raw results and local
   verification under `results/attention-outlier-7b6ef1b/`.
+
+## D047 — Locate the fifth-token score drift on T4
+
+- **Date:** 28 December 2026
+- **Diagnostic plan:** Replay the same held-out fifth token from fixed caches
+  and capture the live five-row batch when its original composition recurs.
+  Compare the short request alone, padded alone, in the current batch, and
+  in the earlier attention-only batch. Verify capture hooks against the
+  scores from uninstrumented forwards.
+- Compare the short row through the model and then score the same final
+  normalized vector alone and in the original batch. Preserve the local
+  snapshot under `results/layer-drift-6a7d35c/`. Engine changes require a
+  separate decision after this replay.
