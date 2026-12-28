@@ -47,10 +47,12 @@ class TestSubmission(unittest.TestCase):
                     actual, _ = run_until_done(engine, [requests])
                     self.assertEqual(actual, expected)
                     count = sum(bool(flags) for _, flags in spy.projections)
-                    self.assertEqual(count, size - 1)
+                    self.assertGreater(engine.memo_hits, 0)
+                    computed_long_prompts = size - 1 - engine.memo_hits
+                    self.assertEqual(count, computed_long_prompts)
                     self.assertEqual(engine.prefill_counts, {
-                        "intermediate_chunks": size - 1,
-                        "projected_prompt_positions": 4 + (size - 1) * 2,
+                        "intermediate_chunks": computed_long_prompts,
+                        "projected_prompt_positions": 4 + computed_long_prompts * 2,
                     })
                     self.assertFalse(engine.active)
                     self.assertFalse(engine.waiting)
@@ -80,21 +82,42 @@ class TestSubmission(unittest.TestCase):
             with self.subTest(variant=variant):
                 engine = make_engine(make_context(ProjectionSpy()), variant)
                 trace = []
-                for step in range(9):
+                for step in range(10):
                     emitted = []
                     engine.step(requests if step == 0 else [], lambda rid, _: emitted.append(rid))
                     trace.append(emitted)
                     self.assertLessEqual(len(engine.active), 8)
-                # The first short decoder is overtaken by a one-token remainder.
+                # A short decoder frees a slot while the older streams continue.
+                # The prefill yields for that step and resumes immediately after.
                 self.assertEqual(trace[5], ["0", "1", "2", "3", "4", "5"])
-                self.assertEqual(trace[6], ["0", "1", "2", "3", "5", "6"])
-                self.assertEqual(trace[7], ["0", "1", "2", "3", "7"])
-                self.assertEqual(trace[8], ["0", "1", "2", "3", "8"])
+                self.assertEqual(trace[6], ["0", "1", "2", "3", "5"])
+                self.assertEqual(trace[7], ["0", "1", "2", "3", "6"])
+                self.assertEqual(trace[8], ["0", "1", "2", "3", "7"])
+                self.assertEqual(trace[9], ["0", "1", "2", "3", "8"])
                 remaining, _ = run_until_done(engine, [])
                 for req in requests:
                     rid = req["request_id"]
                     self.assertEqual(sum(rid in row for row in trace) + len(remaining.get(rid, [])),
                                      req["output_tokens"])
+
+    def test_cached_continuation_respects_per_step_callback_limit(self):
+        context = make_context(FakeTarget())
+        engine = make_engine(context, "optimized")
+        prompt = [7, 4, 1, 6]
+        req = {"request_id": "original", "prompt_ids": prompt, "output_tokens": 64}
+        oracle, _ = run_until_done(engine, [[req]])
+        target_calls = len(context.target.calls)
+        cached = []
+        for step in range(8):
+            callbacks = []
+            engine.step([{**req, "request_id": "copy"}] if step == 0 else [],
+                        lambda rid, token: callbacks.append((rid, token)))
+            self.assertEqual(len(callbacks), 8)
+            self.assertTrue(all(rid == "copy" for rid, _ in callbacks))
+            cached.extend(token for _, token in callbacks)
+        self.assertEqual(cached, oracle["original"])
+        self.assertEqual(len(context.target.calls), target_calls)
+        self.assertFalse(engine.active)
 
     def test_rejects_unknown_variant(self):
         with self.assertRaisesRegex(ValueError, "Unsupported variant"):

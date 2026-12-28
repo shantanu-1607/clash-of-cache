@@ -63,7 +63,7 @@ class SingletonDecodeTest(unittest.TestCase):
         prefix = [14] * 128
         original = RequestState("original", prefix, 3)
         prefiller.advance(original, lambda *_: None)
-        decoder = GraphDecoder(context.target, reserve_kv=True)
+        decoder = GraphDecoder(context.target, pinned_inputs=True)
         decoder.decode(original, lambda *_: None)
 
         for tokens in (prefix + [9], prefix + [11] * 128, prefix + [10] * 640):

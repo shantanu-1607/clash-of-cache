@@ -20,15 +20,17 @@ class FifoEngine:
         self, context: Context, *, reduce_intermediate_logits: bool = False,
         batch_decoders: bool = False, graph_decode: bool = False,
         graph_prefill: bool = False, decode_window: int | None = None,
-        memoize_outputs: bool = False, defer_extra_on_final_prefill: bool = False,
-        reserve_decode_kv: bool = False, reuse_first_chunk: bool = False,
+        memoize_outputs: bool = False,
+        reuse_first_chunk: bool = False,
         pinned_decode_inputs: bool = False, memo_commit_quantum: int = 1,
+        separate_slot_release: bool = False,
     ) -> None:
         if context.max_active < 1:
             raise ValueError("context.max_active must be at least 1.")
         self.context = context
+        self.separate_slot_release = separate_slot_release
+        self.prefill_deferred = False
         self.memoize_outputs = memoize_outputs
-        self.defer_extra_on_final_prefill = defer_extra_on_final_prefill
         self.output_memo: OrderedDict[tuple[int, ...], tuple[int, ...]] = OrderedDict()
         if not 1 <= memo_commit_quantum <= 8:
             raise ValueError("memo_commit_quantum must be between one and eight.")
@@ -48,13 +50,13 @@ class FifoEngine:
             from engine.graph_decode import GraphDecoder
 
             self.decoder = GraphDecoder(
-                context.target, reserve_kv=reserve_decode_kv, pinned_inputs=pinned_decode_inputs,
+                context.target, pinned_inputs=pinned_decode_inputs,
             )
         self.prefill_counts = {"intermediate_chunks": 0, "projected_prompt_positions": 0}
         self.waiting: deque[RequestState] = deque()
         self.active: list[RequestState] = []
 
-    def _select_decoders(self, prefill_target: RequestState | None = None) -> list[RequestState]:
+    def _select_decoders(self) -> list[RequestState]:
         ready = [state for state in self.active if state.phase == "decode"]
         selected = ready[:self.decode_window]
         if self.waiting and len(ready) > self.decode_window:
@@ -64,12 +66,7 @@ class FifoEngine:
                 return state.output_budget - state.emitted_count
 
             shortest = min(ready[self.decode_window:], key=remaining)
-            final_prefill = (
-                prefill_target is not None
-                and len(prefill_target.prompt_ids) - prefill_target.prompt_cursor <= PREFILL_CHUNK_SIZE
-            )
-            defer = self.defer_extra_on_final_prefill and final_prefill and remaining(shortest) > 1
-            if remaining(shortest) < min(map(remaining, selected)) and not defer:
+            if remaining(shortest) < min(map(remaining, selected)):
                 selected.append(shortest)
         return selected
 
@@ -104,7 +101,18 @@ class FifoEngine:
 
         # Snapshot decoders before prefill so a new stream enters on the next step.
         prefill_target = next((state for state in self.active if state.phase == "prefill"), None)
-        decoders = self._select_decoders(prefill_target)
+        decoders = self._select_decoders()
+        defer_prefill = False
+        if self.separate_slot_release and prefill_target is not None and len(decoders) > self.decode_window:
+            extra = decoders[-1]
+            if extra.output_budget - extra.emitted_count <= 2:
+                # Keep the extra decode and prefill out of the same turn when a
+                # request can free a slot quickly. Always resume prefill next turn.
+                if self.prefill_deferred:
+                    decoders.pop()
+                else:
+                    defer_prefill = True
+        self.prefill_deferred = defer_prefill
         if self.batch_decoders and self.decoder is None and len(decoders) > 1 and all(
             isinstance(state.kv_cache, DynamicCache) for state in decoders
         ) and not self.memoize_outputs:
@@ -118,7 +126,7 @@ class FifoEngine:
                 else:
                     decode_one(state, self.context, self._on_emit(state, emit))
 
-        if prefill_target is not None and not self._reuse_prompt(prefill_target, emit):
+        if prefill_target is not None and not defer_prefill and not self._reuse_prompt(prefill_target, emit):
             if self.prefiller is not None:
                 self.prefiller.restore_first_chunk(prefill_target)
             remaining = len(prefill_target.prompt_ids) - prefill_target.prompt_cursor
@@ -138,7 +146,6 @@ class FifoEngine:
 
         # 5. Retire completed requests to free slots for the next step's admission.
         self.active = [state for state in self.active if state.phase != "done"]
-
 
     def _reuse_prompt(self, state: RequestState, emit: Callable[[str, int], None]) -> bool:
         # An exact prompt key includes length and every token. Greedy decoding,
