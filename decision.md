@@ -1106,3 +1106,28 @@ silently rewriting its history. Planned checks are not passing checks.
   In optimized Pressure trial 2, s0 tokens 22–23 were 141.110 ms apart.
   The delayed p2 request waited 3172.896 ms between its first two tokens.
   Use `python -m benchmark.inspect_trace` to inspect these timestamps.
+
+## D054 — Keep the bounded extra decode after T4 validation
+
+- In a separate scheduler control, four 40-token streams were followed
+  by eight two-token requests with 128-token prompts. All three arms
+  matched the oracle across three rounds. The fixed four-decoder window
+  took 3481.501 ms median p95 TTFT, above the 125% guard against the
+  1795.206 ms baseline. With the extra decode it took 1009.537 ms.
+  The steady gap grew from 118.863 to 135.272 ms, compared with 237.003
+  ms baseline. The timing formula gives 17.52/20 on this synthetic trace
+  versus zero for the fixed window. In this diagnostic only, the control
+  keeps graph decode and disables the extra decoder.
+- One worker completed 29 optimized measurements plus 29 warmups. Nine
+  prior regression replays, two rehearsal traces and 18 stress replays
+  matched 9,678 tokens across 439 requests. The 17 allocator samples
+  ranged from 3494 to 3626 MiB reserved. These samples are separate
+  from the required peak allocated MiB reported for each trial.
+- An additional single optimized Burst trial used 24 simultaneous prompts
+  of 768 tokens each and 64 output tokens each. All 1,536 tokens matched
+  in 39.766 s. There was no matched baseline for this limit test.
+- Across the public, regression, rehearsal, stress, scheduler and maximum
+  tests, the optimized engine matched 13,566 tokens on 571 request
+  executions in 39 replays. These counts include repeated inputs.
+  Local test files and verification are in `results/exact-decode/release2/`.
+  Hidden traces, judge IPC timings and the live fixture remain untested.
