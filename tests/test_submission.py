@@ -138,6 +138,24 @@ class TestSubmission(unittest.TestCase):
         self.assertEqual(copied, oracle["original"])
         self.assertEqual({state.request_id for state in engine.active}, {"0", "1", "2", "3"})
 
+    def test_final_chunk_gets_a_turn_without_a_long_extra_decode(self):
+        requests = [
+            {"request_id": str(i), "arrival_ms": 0, "prompt_ids": [i + 1] * length,
+             "output_tokens": budget}
+            for i, (length, budget) in enumerate(
+                [(1, 32)] * 4 + [(1, 8), (256, 8)] + [(1, 8)] * 4
+            )
+        ]
+        engine = make_engine(make_context(ProjectionSpy()), "optimized")
+        trace = []
+        for step in range(8):
+            callbacks = []
+            engine.step(requests if step == 0 else [], lambda rid, _: callbacks.append(rid))
+            trace.append(callbacks)
+        self.assertEqual(trace[5], ["0", "1", "2", "3", "4"])
+        self.assertEqual(trace[6], ["0", "1", "2", "3", "5"])
+        self.assertEqual(trace[7], ["0", "1", "2", "3", "4", "6"])
+
     def test_rejects_unknown_variant(self):
         with self.assertRaisesRegex(ValueError, "Unsupported variant"):
             make_engine(make_context(FakeTarget()), "baseline")

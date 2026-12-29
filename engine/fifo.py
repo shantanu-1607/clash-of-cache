@@ -23,12 +23,13 @@ class FifoEngine:
         memoize_outputs: bool = False,
         reuse_first_chunk: bool = False,
         pinned_decode_inputs: bool = False, memo_commit_quantum: int = 1,
-        separate_slot_release: bool = False,
+        separate_slot_release: bool = False, protect_final_chunk: bool = False,
     ) -> None:
         if context.max_active < 1:
             raise ValueError("context.max_active must be at least 1.")
         self.context = context
         self.separate_slot_release = separate_slot_release
+        self.protect_final_chunk = protect_final_chunk
         self.prefill_deferred = False
         self.memoize_outputs = memoize_outputs
         self.output_memo: OrderedDict[tuple[int, ...], tuple[int, ...]] = OrderedDict()
@@ -113,13 +114,19 @@ class FifoEngine:
         defer_prefill = False
         if self.separate_slot_release and prefill_target is not None and len(decoders) > self.decode_window:
             extra = decoders[-1]
-            if extra.output_budget - extra.emitted_count <= 2:
+            remaining = extra.output_budget - extra.emitted_count
+            if remaining <= 2:
                 # Keep the extra decode and prefill out of the same turn when a
                 # request can free a slot quickly. Always resume prefill next turn.
                 if self.prefill_deferred:
                     decoders.pop()
                 else:
                     defer_prefill = True
+            elif self.protect_final_chunk and prefill_target.prompt_cursor > 0 and (
+                len(prefill_target.prompt_ids) - prefill_target.prompt_cursor <= PREFILL_CHUNK_SIZE
+            ):
+                # Keep a longer extra decode out of a turn that completes prefill.
+                decoders.pop()
         self.prefill_deferred = defer_prefill
         if self.batch_decoders and self.decoder is None and len(decoders) > 1 and all(
             isinstance(state.kv_cache, DynamicCache) for state in decoders
