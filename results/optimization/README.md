@@ -9,7 +9,9 @@ The local optimization branch starts at the validated first-chunk fix and docume
 - [Numerical parity](parity.json) compares full logit vectors and live KV tensors with the eager reference. It covers the inference kernels used by the release adapter.
 - [CPU envelope](cpu-envelope.json) exercises all legal prompt lengths, output budgets and request counts across both adapter variants. This uses a deterministic fake target.
 - [Development screen](screening.json) and [stress controls](stress-controls.json) record the intermediate candidate comparisons. The arm named `lean` uses complete output reuse, first-chunk KV reuse and pinned decode inputs. `lean-slot` adds the short extra decode policy.
+- [Final-chunk scheduler screen](final-turn-screen.json) isolates the effect of deferring a longer extra decode.
+- [Rehearsal](rehearsal.json) records the optimized adapter on the two [public-derived mini-traces](rehearsal-inputs.json).
 
-- [Rehearsal](rehearsal.json) records 108 exact tokens on the two [public-derived mini-traces](rehearsal-inputs.json).
+The latest public, paired, held-out and rehearsal results measure engine commit `00d2b53`. The larger 14-replay validation of the preceding scheduler is preserved with commit `7591b23`.
 
 The organizer’s hidden traces and IPC timing path were unavailable for these runs.

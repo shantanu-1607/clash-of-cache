@@ -1164,3 +1164,25 @@ silently rewriting its history. Planned checks are not passing checks.
   showed no clear timing gain over the working path. The cache only helps when
   reusable work is present and can increase peak memory. Official hidden traces
   and judge IPC remain unverified.
+
+## D056 — Separate longer extra decodes from a completing prefill
+
+- The first paired release measurement showed a slight Pressure gap regression.
+  Leave the short slot-release rule in place. For later prefill chunks that
+  complete a prompt, defer the extra decode when it needs more than two tokens.
+  The four oldest decoders keep their regular turns.
+- In the three-round scheduler screen, this one change lowered the median
+  Pressure gap from 134.023
+  to 130.287 ms. Pressure TTFT moved from
+  6285.051 to 6391.602 ms
+  and makespan from 7697.925
+  to 7709.135 ms. All nine replays matched the oracle.
+- The clean adapter at `00d2b53` was rerun with three trials on both
+  practice workloads, two independent paired comparisons, representative
+  held-out traces and the live rehearsal. Same-T4 Pressure gap medians in
+  the final paired comparison were 133.997
+  ms for the verified fallback and 130.646
+  ms for the selected engine. Scoring on the official hidden suite is unknown.
+- [Final scheduler screen](results/optimization/final-turn-screen.json) ·
+  [Final paired measurements](results/optimization/paired.json) ·
+  [Held-out validation](results/optimization/heldout.json)
