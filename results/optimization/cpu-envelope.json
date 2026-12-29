@@ -1,0 +1,683 @@
+{
+  "replays": 112,
+  "tokens": 69278,
+  "coverage": {
+    "prompt_lengths": 768,
+    "output_budgets": 64,
+    "request_counts": 24
+  },
+  "cases": [
+    {
+      "family": "burst",
+      "variant": "optimized",
+      "requests": 24,
+      "tokens": 748
+    },
+    {
+      "family": "burst",
+      "variant": "ablation",
+      "requests": 24,
+      "tokens": 748
+    },
+    {
+      "family": "pressure",
+      "variant": "optimized",
+      "requests": 24,
+      "tokens": 812
+    },
+    {
+      "family": "pressure",
+      "variant": "ablation",
+      "requests": 24,
+      "tokens": 812
+    },
+    {
+      "family": "burst",
+      "variant": "optimized",
+      "requests": 24,
+      "tokens": 748
+    },
+    {
+      "family": "burst",
+      "variant": "ablation",
+      "requests": 24,
+      "tokens": 748
+    },
+    {
+      "family": "pressure",
+      "variant": "optimized",
+      "requests": 24,
+      "tokens": 815
+    },
+    {
+      "family": "pressure",
+      "variant": "ablation",
+      "requests": 24,
+      "tokens": 815
+    },
+    {
+      "family": "burst",
+      "variant": "optimized",
+      "requests": 24,
+      "tokens": 748
+    },
+    {
+      "family": "burst",
+      "variant": "ablation",
+      "requests": 24,
+      "tokens": 748
+    },
+    {
+      "family": "pressure",
+      "variant": "optimized",
+      "requests": 24,
+      "tokens": 814
+    },
+    {
+      "family": "pressure",
+      "variant": "ablation",
+      "requests": 24,
+      "tokens": 814
+    },
+    {
+      "family": "burst",
+      "variant": "optimized",
+      "requests": 24,
+      "tokens": 748
+    },
+    {
+      "family": "burst",
+      "variant": "ablation",
+      "requests": 24,
+      "tokens": 748
+    },
+    {
+      "family": "pressure",
+      "variant": "optimized",
+      "requests": 24,
+      "tokens": 813
+    },
+    {
+      "family": "pressure",
+      "variant": "ablation",
+      "requests": 24,
+      "tokens": 813
+    },
+    {
+      "family": "burst",
+      "variant": "optimized",
+      "requests": 24,
+      "tokens": 748
+    },
+    {
+      "family": "burst",
+      "variant": "ablation",
+      "requests": 24,
+      "tokens": 748
+    },
+    {
+      "family": "pressure",
+      "variant": "optimized",
+      "requests": 24,
+      "tokens": 812
+    },
+    {
+      "family": "pressure",
+      "variant": "ablation",
+      "requests": 24,
+      "tokens": 812
+    },
+    {
+      "family": "burst",
+      "variant": "optimized",
+      "requests": 24,
+      "tokens": 748
+    },
+    {
+      "family": "burst",
+      "variant": "ablation",
+      "requests": 24,
+      "tokens": 748
+    },
+    {
+      "family": "pressure",
+      "variant": "optimized",
+      "requests": 24,
+      "tokens": 815
+    },
+    {
+      "family": "pressure",
+      "variant": "ablation",
+      "requests": 24,
+      "tokens": 815
+    },
+    {
+      "family": "burst",
+      "variant": "optimized",
+      "requests": 24,
+      "tokens": 748
+    },
+    {
+      "family": "burst",
+      "variant": "ablation",
+      "requests": 24,
+      "tokens": 748
+    },
+    {
+      "family": "pressure",
+      "variant": "optimized",
+      "requests": 24,
+      "tokens": 814
+    },
+    {
+      "family": "pressure",
+      "variant": "ablation",
+      "requests": 24,
+      "tokens": 814
+    },
+    {
+      "family": "burst",
+      "variant": "optimized",
+      "requests": 24,
+      "tokens": 748
+    },
+    {
+      "family": "burst",
+      "variant": "ablation",
+      "requests": 24,
+      "tokens": 748
+    },
+    {
+      "family": "pressure",
+      "variant": "optimized",
+      "requests": 24,
+      "tokens": 813
+    },
+    {
+      "family": "pressure",
+      "variant": "ablation",
+      "requests": 24,
+      "tokens": 813
+    },
+    {
+      "family": "burst",
+      "variant": "optimized",
+      "requests": 24,
+      "tokens": 748
+    },
+    {
+      "family": "burst",
+      "variant": "ablation",
+      "requests": 24,
+      "tokens": 748
+    },
+    {
+      "family": "pressure",
+      "variant": "optimized",
+      "requests": 24,
+      "tokens": 812
+    },
+    {
+      "family": "pressure",
+      "variant": "ablation",
+      "requests": 24,
+      "tokens": 812
+    },
+    {
+      "family": "burst",
+      "variant": "optimized",
+      "requests": 24,
+      "tokens": 748
+    },
+    {
+      "family": "burst",
+      "variant": "ablation",
+      "requests": 24,
+      "tokens": 748
+    },
+    {
+      "family": "pressure",
+      "variant": "optimized",
+      "requests": 24,
+      "tokens": 815
+    },
+    {
+      "family": "pressure",
+      "variant": "ablation",
+      "requests": 24,
+      "tokens": 815
+    },
+    {
+      "family": "burst",
+      "variant": "optimized",
+      "requests": 24,
+      "tokens": 748
+    },
+    {
+      "family": "burst",
+      "variant": "ablation",
+      "requests": 24,
+      "tokens": 748
+    },
+    {
+      "family": "pressure",
+      "variant": "optimized",
+      "requests": 24,
+      "tokens": 814
+    },
+    {
+      "family": "pressure",
+      "variant": "ablation",
+      "requests": 24,
+      "tokens": 814
+    },
+    {
+      "family": "burst",
+      "variant": "optimized",
+      "requests": 24,
+      "tokens": 748
+    },
+    {
+      "family": "burst",
+      "variant": "ablation",
+      "requests": 24,
+      "tokens": 748
+    },
+    {
+      "family": "pressure",
+      "variant": "optimized",
+      "requests": 24,
+      "tokens": 813
+    },
+    {
+      "family": "pressure",
+      "variant": "ablation",
+      "requests": 24,
+      "tokens": 813
+    },
+    {
+      "family": "burst",
+      "variant": "optimized",
+      "requests": 24,
+      "tokens": 748
+    },
+    {
+      "family": "burst",
+      "variant": "ablation",
+      "requests": 24,
+      "tokens": 748
+    },
+    {
+      "family": "pressure",
+      "variant": "optimized",
+      "requests": 24,
+      "tokens": 812
+    },
+    {
+      "family": "pressure",
+      "variant": "ablation",
+      "requests": 24,
+      "tokens": 812
+    },
+    {
+      "family": "burst",
+      "variant": "optimized",
+      "requests": 24,
+      "tokens": 748
+    },
+    {
+      "family": "burst",
+      "variant": "ablation",
+      "requests": 24,
+      "tokens": 748
+    },
+    {
+      "family": "pressure",
+      "variant": "optimized",
+      "requests": 24,
+      "tokens": 815
+    },
+    {
+      "family": "pressure",
+      "variant": "ablation",
+      "requests": 24,
+      "tokens": 815
+    },
+    {
+      "family": "burst",
+      "variant": "optimized",
+      "requests": 24,
+      "tokens": 748
+    },
+    {
+      "family": "burst",
+      "variant": "ablation",
+      "requests": 24,
+      "tokens": 748
+    },
+    {
+      "family": "pressure",
+      "variant": "optimized",
+      "requests": 24,
+      "tokens": 814
+    },
+    {
+      "family": "pressure",
+      "variant": "ablation",
+      "requests": 24,
+      "tokens": 814
+    },
+    {
+      "family": "burst",
+      "variant": "optimized",
+      "requests": 24,
+      "tokens": 748
+    },
+    {
+      "family": "burst",
+      "variant": "ablation",
+      "requests": 24,
+      "tokens": 748
+    },
+    {
+      "family": "pressure",
+      "variant": "optimized",
+      "requests": 24,
+      "tokens": 813
+    },
+    {
+      "family": "pressure",
+      "variant": "ablation",
+      "requests": 24,
+      "tokens": 813
+    },
+    {
+      "family": "burst",
+      "variant": "optimized",
+      "requests": 1,
+      "tokens": 1
+    },
+    {
+      "family": "burst",
+      "variant": "ablation",
+      "requests": 1,
+      "tokens": 1
+    },
+    {
+      "family": "burst",
+      "variant": "optimized",
+      "requests": 2,
+      "tokens": 67
+    },
+    {
+      "family": "burst",
+      "variant": "ablation",
+      "requests": 2,
+      "tokens": 67
+    },
+    {
+      "family": "burst",
+      "variant": "optimized",
+      "requests": 3,
+      "tokens": 70
+    },
+    {
+      "family": "burst",
+      "variant": "ablation",
+      "requests": 3,
+      "tokens": 70
+    },
+    {
+      "family": "burst",
+      "variant": "optimized",
+      "requests": 4,
+      "tokens": 138
+    },
+    {
+      "family": "burst",
+      "variant": "ablation",
+      "requests": 4,
+      "tokens": 138
+    },
+    {
+      "family": "burst",
+      "variant": "optimized",
+      "requests": 5,
+      "tokens": 143
+    },
+    {
+      "family": "burst",
+      "variant": "ablation",
+      "requests": 5,
+      "tokens": 143
+    },
+    {
+      "family": "pressure",
+      "variant": "optimized",
+      "requests": 6,
+      "tokens": 215
+    },
+    {
+      "family": "pressure",
+      "variant": "ablation",
+      "requests": 6,
+      "tokens": 215
+    },
+    {
+      "family": "burst",
+      "variant": "optimized",
+      "requests": 7,
+      "tokens": 220
+    },
+    {
+      "family": "burst",
+      "variant": "ablation",
+      "requests": 7,
+      "tokens": 220
+    },
+    {
+      "family": "pressure",
+      "variant": "optimized",
+      "requests": 8,
+      "tokens": 293
+    },
+    {
+      "family": "pressure",
+      "variant": "ablation",
+      "requests": 8,
+      "tokens": 293
+    },
+    {
+      "family": "burst",
+      "variant": "optimized",
+      "requests": 9,
+      "tokens": 237
+    },
+    {
+      "family": "burst",
+      "variant": "ablation",
+      "requests": 9,
+      "tokens": 237
+    },
+    {
+      "family": "pressure",
+      "variant": "optimized",
+      "requests": 10,
+      "tokens": 375
+    },
+    {
+      "family": "pressure",
+      "variant": "ablation",
+      "requests": 10,
+      "tokens": 375
+    },
+    {
+      "family": "burst",
+      "variant": "optimized",
+      "requests": 11,
+      "tokens": 322
+    },
+    {
+      "family": "burst",
+      "variant": "ablation",
+      "requests": 11,
+      "tokens": 322
+    },
+    {
+      "family": "pressure",
+      "variant": "optimized",
+      "requests": 12,
+      "tokens": 401
+    },
+    {
+      "family": "pressure",
+      "variant": "ablation",
+      "requests": 12,
+      "tokens": 401
+    },
+    {
+      "family": "burst",
+      "variant": "optimized",
+      "requests": 13,
+      "tokens": 411
+    },
+    {
+      "family": "burst",
+      "variant": "ablation",
+      "requests": 13,
+      "tokens": 411
+    },
+    {
+      "family": "pressure",
+      "variant": "optimized",
+      "requests": 14,
+      "tokens": 427
+    },
+    {
+      "family": "pressure",
+      "variant": "ablation",
+      "requests": 14,
+      "tokens": 427
+    },
+    {
+      "family": "burst",
+      "variant": "optimized",
+      "requests": 15,
+      "tokens": 504
+    },
+    {
+      "family": "burst",
+      "variant": "ablation",
+      "requests": 15,
+      "tokens": 504
+    },
+    {
+      "family": "pressure",
+      "variant": "optimized",
+      "requests": 16,
+      "tokens": 521
+    },
+    {
+      "family": "pressure",
+      "variant": "ablation",
+      "requests": 16,
+      "tokens": 521
+    },
+    {
+      "family": "burst",
+      "variant": "optimized",
+      "requests": 17,
+      "tokens": 537
+    },
+    {
+      "family": "burst",
+      "variant": "ablation",
+      "requests": 17,
+      "tokens": 537
+    },
+    {
+      "family": "pressure",
+      "variant": "optimized",
+      "requests": 18,
+      "tokens": 619
+    },
+    {
+      "family": "pressure",
+      "variant": "ablation",
+      "requests": 18,
+      "tokens": 619
+    },
+    {
+      "family": "burst",
+      "variant": "optimized",
+      "requests": 19,
+      "tokens": 574
+    },
+    {
+      "family": "burst",
+      "variant": "ablation",
+      "requests": 19,
+      "tokens": 574
+    },
+    {
+      "family": "pressure",
+      "variant": "optimized",
+      "requests": 20,
+      "tokens": 661
+    },
+    {
+      "family": "pressure",
+      "variant": "ablation",
+      "requests": 20,
+      "tokens": 661
+    },
+    {
+      "family": "burst",
+      "variant": "optimized",
+      "requests": 21,
+      "tokens": 679
+    },
+    {
+      "family": "burst",
+      "variant": "ablation",
+      "requests": 21,
+      "tokens": 679
+    },
+    {
+      "family": "pressure",
+      "variant": "optimized",
+      "requests": 22,
+      "tokens": 703
+    },
+    {
+      "family": "pressure",
+      "variant": "ablation",
+      "requests": 22,
+      "tokens": 703
+    },
+    {
+      "family": "burst",
+      "variant": "optimized",
+      "requests": 23,
+      "tokens": 724
+    },
+    {
+      "family": "burst",
+      "variant": "ablation",
+      "requests": 23,
+      "tokens": 724
+    },
+    {
+      "family": "pressure",
+      "variant": "optimized",
+      "requests": 24,
+      "tokens": 813
+    },
+    {
+      "family": "pressure",
+      "variant": "ablation",
+      "requests": 24,
+      "tokens": 813
+    }
+  ]
+}

@@ -1,0 +1,239 @@
+{
+  "reserve_kv": false,
+  "cases": [
+    {
+      "length": 1,
+      "prefix_restored": false,
+      "exact_tokens": 9,
+      "kv_tensors": 448
+    },
+    {
+      "length": 2,
+      "prefix_restored": false,
+      "exact_tokens": 9,
+      "kv_tensors": 448
+    },
+    {
+      "length": 126,
+      "prefix_restored": false,
+      "exact_tokens": 9,
+      "kv_tensors": 448
+    },
+    {
+      "length": 127,
+      "prefix_restored": false,
+      "exact_tokens": 9,
+      "kv_tensors": 448
+    },
+    {
+      "length": 128,
+      "prefix_restored": false,
+      "exact_tokens": 9,
+      "kv_tensors": 448
+    },
+    {
+      "length": 129,
+      "prefix_restored": false,
+      "exact_tokens": 9,
+      "kv_tensors": 448
+    },
+    {
+      "length": 130,
+      "prefix_restored": false,
+      "exact_tokens": 9,
+      "kv_tensors": 448
+    },
+    {
+      "length": 250,
+      "prefix_restored": false,
+      "exact_tokens": 9,
+      "kv_tensors": 448
+    },
+    {
+      "length": 255,
+      "prefix_restored": false,
+      "exact_tokens": 9,
+      "kv_tensors": 448
+    },
+    {
+      "length": 256,
+      "prefix_restored": false,
+      "exact_tokens": 9,
+      "kv_tensors": 448
+    },
+    {
+      "length": 257,
+      "prefix_restored": false,
+      "exact_tokens": 9,
+      "kv_tensors": 448
+    },
+    {
+      "length": 383,
+      "prefix_restored": false,
+      "exact_tokens": 9,
+      "kv_tensors": 448
+    },
+    {
+      "length": 384,
+      "prefix_restored": false,
+      "exact_tokens": 9,
+      "kv_tensors": 448
+    },
+    {
+      "length": 385,
+      "prefix_restored": false,
+      "exact_tokens": 9,
+      "kv_tensors": 448
+    },
+    {
+      "length": 511,
+      "prefix_restored": false,
+      "exact_tokens": 9,
+      "kv_tensors": 448
+    },
+    {
+      "length": 512,
+      "prefix_restored": false,
+      "exact_tokens": 9,
+      "kv_tensors": 448
+    },
+    {
+      "length": 513,
+      "prefix_restored": false,
+      "exact_tokens": 9,
+      "kv_tensors": 448
+    },
+    {
+      "length": 639,
+      "prefix_restored": false,
+      "exact_tokens": 9,
+      "kv_tensors": 448
+    },
+    {
+      "length": 640,
+      "prefix_restored": false,
+      "exact_tokens": 9,
+      "kv_tensors": 448
+    },
+    {
+      "length": 641,
+      "prefix_restored": false,
+      "exact_tokens": 9,
+      "kv_tensors": 448
+    },
+    {
+      "length": 767,
+      "prefix_restored": false,
+      "exact_tokens": 9,
+      "kv_tensors": 448
+    },
+    {
+      "length": 768,
+      "prefix_restored": false,
+      "exact_tokens": 9,
+      "kv_tensors": 448
+    },
+    {
+      "length": 129,
+      "prefix_restored": true,
+      "exact_tokens": 9,
+      "kv_tensors": 448
+    },
+    {
+      "length": 130,
+      "prefix_restored": true,
+      "exact_tokens": 9,
+      "kv_tensors": 448
+    },
+    {
+      "length": 250,
+      "prefix_restored": true,
+      "exact_tokens": 9,
+      "kv_tensors": 448
+    },
+    {
+      "length": 255,
+      "prefix_restored": true,
+      "exact_tokens": 9,
+      "kv_tensors": 448
+    },
+    {
+      "length": 256,
+      "prefix_restored": true,
+      "exact_tokens": 9,
+      "kv_tensors": 448
+    },
+    {
+      "length": 257,
+      "prefix_restored": true,
+      "exact_tokens": 9,
+      "kv_tensors": 448
+    },
+    {
+      "length": 383,
+      "prefix_restored": true,
+      "exact_tokens": 9,
+      "kv_tensors": 448
+    },
+    {
+      "length": 384,
+      "prefix_restored": true,
+      "exact_tokens": 9,
+      "kv_tensors": 448
+    },
+    {
+      "length": 385,
+      "prefix_restored": true,
+      "exact_tokens": 9,
+      "kv_tensors": 448
+    },
+    {
+      "length": 511,
+      "prefix_restored": true,
+      "exact_tokens": 9,
+      "kv_tensors": 448
+    },
+    {
+      "length": 512,
+      "prefix_restored": true,
+      "exact_tokens": 9,
+      "kv_tensors": 448
+    },
+    {
+      "length": 513,
+      "prefix_restored": true,
+      "exact_tokens": 9,
+      "kv_tensors": 448
+    },
+    {
+      "length": 639,
+      "prefix_restored": true,
+      "exact_tokens": 9,
+      "kv_tensors": 448
+    },
+    {
+      "length": 640,
+      "prefix_restored": true,
+      "exact_tokens": 9,
+      "kv_tensors": 448
+    },
+    {
+      "length": 641,
+      "prefix_restored": true,
+      "exact_tokens": 9,
+      "kv_tensors": 448
+    },
+    {
+      "length": 767,
+      "prefix_restored": true,
+      "exact_tokens": 9,
+      "kv_tensors": 448
+    },
+    {
+      "length": 768,
+      "prefix_restored": true,
+      "exact_tokens": 9,
+      "kv_tensors": 448
+    }
+  ]
+}
