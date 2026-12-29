@@ -1,6 +1,6 @@
 # Exact inference optimization evidence
 
-The local optimization branch starts at the validated first-chunk fix and documentation commit `027a6cd`. The release experiments run on the pinned Qwen2.5-1.5B FP16 target and a single private Colab T4.
+The release builds on the verified first-chunk fix and documentation commit `027a6cd`, preserved on the [fallback branch](https://github.com/shantanu-1607/clash-of-cache/tree/fallback/verified-singleton). The release experiments run on the pinned Qwen2.5-1.5B FP16 target and a single private Colab T4.
 
 - [Public practice results](../practice.json) contain the required three replays per variant and workload.
 - [Paired comparison](paired.json) compares the selected adapter against the verified singleton engine on the same T4 with independently generated oracle outputs.

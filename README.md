@@ -7,7 +7,7 @@
 | Burst p95 time to first token | 8,122.20 ms | **2,770.45 ms** | **2.93×** |
 | Streaming Pressure p95 worst steady-stream gap | 393.29 ms | **129.15 ms** | **3.05×** |
 
-The current engine and its controls matched **5,472 of 5,472 tokens across all 18 public T4 replays**. The optimized and ablation adapters matched **3,764 additional tokens in 9 boundary and regression replays**. The eight official hidden traces and judge-driver timings remain untested. [Raw public results](results/practice.json) · [Scoring rules](evaluation.md)
+The public practice suite earned **70/70 practice-equivalent numerical points** and passed both timing guards. Across **41 T4 replays** covering the public suite, paired comparison, held-out cases, and rehearsal, all **12,992 tokens** matched the serial oracle. The eight official hidden traces and judge-driver timings remain untested. [Raw public results](results/practice.json) · [Validation evidence](results/optimization/README.md) · [Scoring rules](evaluation.md)
 
 [Architecture](#architecture) · [Results](#public-benchmark-results) · [Correctness fix](#first-chunk-correctness-fix) · [Stress tests](#additional-validation) · [Reproduce](#reproduce-the-benchmark) · [Live check](#live-check)
 
@@ -123,8 +123,16 @@ Optimized makespan was **50.2%** of baseline on Burst and **55.9%** on Pressure.
 
 ### What the measurements show
 
-- **Burst paired comparison.** Median primary latency went from **3,102.87 to 2,827.56 ms** and makespan from **6,400.80 to 5,919.65 ms** against the verified singleton engine on the same T4.
-- **Pressure paired comparison.** Median primary latency went from **134.00 to 130.65 ms** and makespan from **7,865.38 to 7,766.43 ms** against the verified singleton engine on the same T4.
+The paired comparison ran three trials per workload and engine on the same T4. All **3,648 tokens** matched the serial oracle across the 12 runs. The previous verified engine is preserved at commit `027a6cd`. [Fallback branch](https://github.com/shantanu-1607/clash-of-cache/tree/fallback/verified-singleton)
+
+| Median of three trials | Verified fallback | Improved engine | Reduction |
+| --- | ---: | ---: | ---: |
+| Burst p95 time to first token | 3,102.87 ms | 2,827.56 ms | **8.9%** |
+| Burst makespan | 6,400.80 ms | 5,919.65 ms | **7.5%** |
+| Pressure p95 time to first token | 6,456.26 ms | 6,427.43 ms | **0.4%** |
+| Pressure p95 worst steady-stream gap | 134.00 ms | 130.65 ms | **2.5%** |
+| Pressure makespan | 7,865.38 ms | 7,766.43 ms | **1.3%** |
+
 - **Burst continuation reuse.** Each paired optimized replay served 24 tokens from a completed exact continuation.
 - **Pressure prefix reuse.** Each paired optimized replay restored 4 first-chunk snapshots. Peak allocated GPU memory rose by 14 MiB on this workload.
 - **Pressure critical intervals.** In all three paired fallback runs, the worst steady gap contained both an extra decode callback and another request’s first-token callback. In the optimized runs, the worst gap contained one other request’s decode callback and zero first-token callbacks. The schedule separates those operations when a later chunk completes prefill.
@@ -142,6 +150,8 @@ The first graph now passes `{"full_attention": None}` to Qwen2, which selects th
 - **Cache and callback checks.** The corrected path matched **9,016 KV tensors** and **161 sampled output tokens** across 19 prompt lengths. A separate small CUDA model forced tied argmax scores and EOS to verify that both variants chose the lowest token ID and honored the full output budget. [Tensor and EOS checks](results/submission-retest/candidate-numerical-parity.json)
 
 ## Additional validation
+
+The improved engine and its ablation matched **3,764 of 3,764 tokens** in nine held-out T4 replays. Cases included shared prefixes, mixed output budgets, staggered arrivals, and the first-token regression. On the largest Pressure trace, the improved engine matched all **1,536 tokens** in **38.82 s** against the **90 s** deadline, with 24 requests of 768 prompt tokens and 64 generated tokens each. [Held-out replay records](results/optimization/heldout.json)
 
 The earlier first-chunk fix matched all **2,903 tokens** in these 14 T4 replays. Times below run from replay start to the last callback and include scheduled idle time. The regression row reports the range across both variants. [Replay records](results/submission-retest/candidate-edge-retest.json)
 
@@ -263,7 +273,8 @@ The release rehearsal matched **32 Burst tokens** and **76 Pressure tokens**. On
 | [`submission.py`](submission.py) | Judge adapter exporting `make_engine(context, variant)` |
 | [`engine/`](engine) | Scheduling, prefill graphs, decode graphs, and per-request state |
 | [`requirements.txt`](requirements.txt) | Additional dependency entry point |
-| [`results/practice.json`](results/practice.json) | Corrected 18-trial evidence from the pinned T4 |
+| [`results/practice.json`](results/practice.json) | Final 18-trial public benchmark from the pinned T4 |
+| [`results/optimization/`](results/optimization/) | Paired results, held-out validation, and rehearsal callbacks |
 | [`results/submission-retest/`](results/submission-retest) | Failing prompt, tensor comparison, and corrected edge replays |
 | [`decision.md`](decision.md) | Experiments, regressions, and implementation decisions |
 | `report.pdf` | Separate team-authored 3–5 page submission deliverable, pending |
