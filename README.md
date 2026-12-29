@@ -127,7 +127,7 @@ Optimized makespan was **50.2%** of baseline on Burst and **55.9%** on Pressure.
 - **Pressure paired comparison.** Median primary latency went from **134.00 to 130.65 ms** and makespan from **7,865.38 to 7,766.43 ms** against the verified singleton engine on the same T4.
 - **Burst continuation reuse.** Each paired optimized replay served 24 tokens from a completed exact continuation.
 - **Pressure prefix reuse.** Each paired optimized replay restored 4 first-chunk snapshots. Peak allocated GPU memory rose by 14 MiB on this workload.
-- **Pressure critical intervals.** In all three paired fallback runs, the worst steady gap contained both an extra decode callback and a newly admitted request’s first-token callback. In the optimized runs, the worst gap contained one other request’s decode callback and zero first-token callbacks. The schedule separates those operations when a later chunk completes prefill.
+- **Pressure critical intervals.** In all three paired fallback runs, the worst steady gap contained both an extra decode callback and another request’s first-token callback. In the optimized runs, the worst gap contained one other request’s decode callback and zero first-token callbacks. The schedule separates those operations when a later chunk completes prefill.
 - **Short-queue scheduler control.** Separating the short extra decode from prefill lowered the steady gap from 134.41 to 117.14 ms. First-token latency increased on this fixture and remained within the judging guard. The practice-equivalent latency score rose from 18.07 to 20.00.
 
 [Paired callbacks](results/optimization/paired.json) · [Short-queue scheduler control](results/optimization/queue.json) · [Additional replay validation](results/optimization/heldout.json)
