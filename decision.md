@@ -1131,3 +1131,36 @@ silently rewriting its history. Planned checks are not passing checks.
   executions in 39 replays. These counts include repeated inputs.
   Local test files and verification are in `results/exact-decode/release2/`.
   Hidden traces, judge IPC timings and the live fixture remain untested.
+
+## D055 — Reuse exact prompt work and separate short admission turns
+
+- **Decision** · The measured engine is `e99d929`. Keep the verified
+  prefill-fix engine at `027a6cd` as the fallback. The optimized and ablation
+  adapters use the same cache and scheduler. The ablation runs eager singleton decode.
+- Store only completed greedy continuations under the entire tokenized prompt.
+  A hit must cover the full requested output budget. The engine serves at most
+  eight cached tokens per request per call. Keep up to eight 128-token KV
+  snapshots owned by the replay. Restore a snapshot only after verifying equality
+  of all prefix tokens. Pinned decode input storage is safe to reuse after the
+  synchronous scalar result read.
+- When a queued request could be admitted after an outside-window decoder finishes
+  within two tokens, the engine can give that decoder a turn and defer prefill
+  for one step. The queue control reduced the steady gap from 134.405
+  to 117.138 ms. TTFT rose from 1065.394 to 1393.902 ms,
+  within the 125% guard. The workload's latency points rose from
+  18.07 to
+  20.00.
+- **Paired T4 results** · 12 replays matched all 3,648 tokens.
+  Burst p95 TTFT was 3115.679 to 2846.967 ms.
+  Pressure p95 steady gap was 134.791 to 137.246 ms.
+  The 18-trial public matrix separately matched 5,472 tokens. The release
+  adapter matched 7,432 tokens across 14 further T4 replays.
+- The differential test matched 17,472 KV tensors and 351 full
+  logit vectors and greedy tokens using the contiguous dynamic cache. The new
+  adapter passed 112 CPU scheduler replays across all 768 legal
+  prompt lengths, 64 budgets and 24 request counts. These are independent
+  dimensional checks.
+- Retain conventional dynamic KV for decode. The reserved-buffer experiment
+  showed no clear timing gain over the working path. The cache only helps when
+  reusable work is present and can increase peak memory. Official hidden traces
+  and judge IPC remain unverified.
