@@ -253,7 +253,7 @@ python -m benchmark.practice --inputs results/rehearsal-inputs.json --variants o
 python -m benchmark.inspect_trace --inputs results/rehearsal-inputs.json --results results/rehearsal.json
 ```
 
-The inspector checks the raw token IDs against the stored oracle and prints the callback pair behind the steady-stream gap. In the earlier development rehearsal, Burst matched **32 tokens** and Pressure matched **76 tokens**. Pressure stream `s0` committed tokens 10 and 11 at **831.316 ms** and **949.091 ms**, a **117.775 ms** gap. To reproduce the public callback lookup, run `python -m benchmark.inspect_trace` from the root. [Callback inspector](benchmark/inspect_trace.py)
+The release rehearsal matched **32 Burst tokens** and **76 Pressure tokens**. On Pressure, stream `s0` committed tokens 10 and 11 at **787.251 ms** and **897.127 ms**, a **109.876 ms** gap. The inspector checks the token IDs against the stored oracle and reports the callback pair. [Rehearsal results](results/optimization/rehearsal.json) · [Callback inspector](benchmark/inspect_trace.py)
 
 ## Submission files and credits
 

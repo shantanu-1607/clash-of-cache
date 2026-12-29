@@ -10,4 +10,6 @@ The local optimization branch starts at the validated first-chunk fix and docume
 - [CPU envelope](cpu-envelope.json) exercises all legal prompt lengths, output budgets and request counts across both adapter variants. This uses a deterministic fake target.
 - [Development screen](screening.json) and [stress controls](stress-controls.json) record the intermediate candidate comparisons. The arm named `lean` uses complete output reuse, first-chunk KV reuse and pinned decode inputs. `lean-slot` adds the short extra decode policy.
 
+- [Rehearsal](rehearsal.json) records 108 exact tokens on the two [public-derived mini-traces](rehearsal-inputs.json).
+
 The organizer’s hidden traces and IPC timing path were unavailable for these runs.
