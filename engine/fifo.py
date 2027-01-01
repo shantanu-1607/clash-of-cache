@@ -21,7 +21,7 @@ class FifoEngine:
         batch_decoders: bool = False, graph_decode: bool = False,
         graph_prefill: bool = False, decode_window: int | None = None,
         memoize_outputs: bool = False,
-        reuse_first_chunk: bool = False,
+        reuse_first_chunk: bool = False, share_live_outputs: bool = False,
         pinned_decode_inputs: bool = False, memo_commit_quantum: int = 1,
         separate_slot_release: bool = False, protect_final_chunk: bool = False,
     ) -> None:
@@ -36,6 +36,8 @@ class FifoEngine:
         if not 1 <= memo_commit_quantum <= 8:
             raise ValueError("memo_commit_quantum must be between one and eight.")
         self.memo_commit_quantum = memo_commit_quantum
+        self.share_live_outputs = share_live_outputs
+        self.live_hits = 0
         self.memo_hits = 0
         self.memoized_tokens = 0
         self.reduce_intermediate_logits = reduce_intermediate_logits
@@ -139,7 +141,9 @@ class FifoEngine:
                 else:
                     decode_one(state, self.context, self._on_emit(state, emit))
 
-        if prefill_target is not None and not defer_prefill and not self._reuse_prompt(prefill_target, emit):
+        if prefill_target is not None and not defer_prefill and not self._reuse_prompt(
+            prefill_target, emit, decoders
+        ):
             if self.prefiller is not None:
                 self.prefiller.restore_first_chunk(prefill_target)
             remaining = len(prefill_target.prompt_ids) - prefill_target.prompt_cursor
@@ -160,25 +164,41 @@ class FifoEngine:
         # 5. Retire completed requests to free slots for the next step's admission.
         self.active = [state for state in self.active if state.phase != "done"]
 
-    def _reuse_prompt(self, state: RequestState, emit: Callable[[str, int], None]) -> bool:
+    def _reuse_prompt(
+        self, state: RequestState, emit: Callable[[str, int], None], decoders: list[RequestState],
+    ) -> bool:
         # An exact prompt key includes length and every token. Greedy decoding,
         # including EOS, is independent of the requested continuation length.
         if not self.memoize_outputs or state.prompt_cursor != 0:
             return False
         state.memo_key = tuple(state.prompt_ids)
         previous = self.output_memo.get(state.memo_key)
-        if previous is None or len(previous) < state.output_budget:
+        if previous is not None and len(previous) >= state.output_budget:
+            self.output_memo.move_to_end(state.memo_key)
+            state.cached_output = previous
+        elif self.share_live_outputs:
+            # Only regular decoders can guarantee a turn on every subsequent step.
+            # Keep a read-only view of committed IDs, never the producer's KV.
+            for source in decoders[:self.decode_window]:
+                if (source.phase == "decode" and source.memo_key == state.memo_key
+                        and source.output_budget >= state.output_budget):
+                    state.cached_output = source.generated
+                    source.followers.append(state)
+                    self.live_hits += 1
+                    break
+            else:
+                return False
+        else:
             return False
-        self.output_memo.move_to_end(state.memo_key)
-        state.cached_output = previous
         self.memo_hits += 1
         self._emit_cached(state, emit)
         return True
 
     def _emit_cached(self, state: RequestState, emit: Callable[[str, int], None]) -> None:
         assert state.cached_output is not None
-        count = min(self.memo_commit_quantum, state.output_budget - state.emitted_count)
-        for _ in range(count):
+        available = min(len(state.cached_output), state.output_budget) - state.emitted_count
+        state.cached_this_step = min(self.memo_commit_quantum, available)
+        for _ in range(state.cached_this_step):
             self.memoized_tokens += 1
             commit_token(state, state.cached_output[state.emitted_count], emit)
 
@@ -201,5 +221,12 @@ class FifoEngine:
         def deliver(request_id: str, token: int) -> None:
             emit(request_id, token)
             self._record_output(state, token)
+            # A producer emits once per step. A follower with credit has
+            # drained all older tokens at step entry, so forward this ID now.
+            for follower in state.followers:
+                if follower.phase != "done" and follower.cached_this_step < self.memo_commit_quantum:
+                    follower.cached_this_step += 1
+                    self.memoized_tokens += 1
+                    commit_token(follower, token, emit)
 
         return deliver

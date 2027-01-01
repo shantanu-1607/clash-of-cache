@@ -1,5 +1,5 @@
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import Literal, Sequence
 
 Phase = Literal["prefill", "decode", "done"]
 
@@ -18,5 +18,7 @@ class RequestState:
     pending_token: int | None = None
 
     memo_key: tuple[int, ...] | None = None
-    cached_output: tuple[int, ...] | None = None
+    cached_output: Sequence[int] | None = None
+    followers: list["RequestState"] = field(default_factory=list)
+    cached_this_step: int = 0
     generated: list[int] = field(default_factory=list)

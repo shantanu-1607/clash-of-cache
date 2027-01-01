@@ -41,5 +41,5 @@ def make_engine(context: Context, variant: Literal["optimized", "ablation"]) -> 
         graph_prefill=True, decode_window=4,
         pinned_decode_inputs=True,
         separate_slot_release=True, protect_final_chunk=True,
-        memoize_outputs=True, memo_commit_quantum=8, reuse_first_chunk=True,
+        memoize_outputs=True, share_live_outputs=True, memo_commit_quantum=8, reuse_first_chunk=True,
     )
