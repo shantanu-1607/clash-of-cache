@@ -55,11 +55,38 @@ class TestVerifyResults(unittest.TestCase):
 
     def test_recomputes_all_18_trials(self):
         result = verify_results(self.inputs, self.report)
+        self.assertEqual(result["reference"], "first baseline replay")
         self.assertEqual(result["token_count"], 9 * (2 + 4 * 12 + 1))
         self.assertEqual(result["summaries"]["burst"]["baseline"]["trial_primary_ms"], [1, 2, 3])
         self.assertEqual(result["summaries"]["pressure"]["optimized"]["median_p95_worst_gap_ms"], 2)
         self.assertEqual(result["summaries"]["pressure"]["ablation"]["median_peak_allocated_mib"], 250)
         self.assertTrue(result["comparisons"]["pressure"]["optimized"]["eligible"])
+
+    def test_shared_error_across_all_variants_is_detected_by_serial_oracle(self):
+        self.report["oracle_token_ids"] = {
+            family: deepcopy(variants["baseline"]["trials"][0]["token_ids"])
+            for family, variants in self.report["workloads"].items()
+        }
+        for variant in self.report["workloads"]["burst"].values():
+            for trial in variant["trials"]:
+                trial["token_ids"]["shared"][0] = 777
+        result = verify_results(self.inputs, self.report)
+        self.assertEqual(result["reference"], "stored serial oracle")
+        for variant in DEFAULT_VARIANTS:
+            self.assertFalse(result["summaries"]["burst"][variant]["all_exact"])
+            self.assertTrue(result["summaries"]["pressure"][variant]["all_exact"])
+
+    def test_malformed_oracle_cannot_fall_back_to_baseline(self):
+        for ids in ([False, 1], [0], [0, -1], None):
+            with self.subTest(ids=ids), self.assertRaisesRegex(ValueError, "Invalid oracle"):
+                self.report["oracle_token_ids"] = {"burst": {"shared": ids}, "pressure": {}}
+                verify_results(self.inputs, self.report)
+
+    def test_replay_deadline_includes_waiting_for_release(self):
+        trial = self.report["workloads"]["burst"]["optimized"]["trials"][0]
+        trial["commit_ms"]["shared"] = [89999, 90001]
+        with self.assertRaisesRegex(ValueError, "after replay deadline"):
+            verify_results(self.inputs, self.report)
 
     def test_structural_errors(self):
         for defect in ("missing", "keys", "budget", "nan", "backwards", "failure", "early", "zero_peak", "pin"):

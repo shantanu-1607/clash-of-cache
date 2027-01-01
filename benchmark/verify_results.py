@@ -9,7 +9,8 @@ from pathlib import Path
 import sys
 
 from benchmark.metrics import compare_against_baseline, compute_trial_metrics, summarize_variant
-from benchmark.practice import DEFAULT_VARIANTS, DEFAULT_WORKLOADS, load_json, validate_workload
+from benchmark.practice import DEFAULT_VARIANTS, DEFAULT_WORKLOADS, MODEL_ID, load_json, validate_workload
+from benchmark.replay import DEFAULT_DEADLINE_S
 from scripts.check_environment import TARGET_REVISION
 
 
@@ -36,7 +37,7 @@ def _check_environment(environment):
     }
     additional_pins = {
         "torchvision": "0.27.0+cu126", "cuda": "12.6",
-        "attention": "sdpa", "dtype": "torch.float16",
+        "attention": "sdpa", "dtype": "torch.float16", "model": MODEL_ID,
     }
     pins.update({key: value for key, value in additional_pins.items() if key in environment})
     for key, expected in pins.items():
@@ -62,6 +63,8 @@ def _check_trial(trial, fixture, family, steady_ids):
             raise ValueError(f"Expected nonnegative integer token IDs for {rid!r}.")
         for timestamp in times:
             _number(timestamp, f"commit_ms[{rid!r}]")
+            if timestamp > DEFAULT_DEADLINE_S * 1000:
+                raise ValueError(f"Commit after replay deadline for {rid!r}.")
         if any(after < before for before, after in zip(times, times[1:])):
             raise ValueError(f"Commit timestamps went backwards for {rid!r}.")
 
@@ -84,6 +87,11 @@ def verify_results(inputs, report):
         raise ValueError("Missing environment metadata.")
     _check_environment(report["environment"])
     workloads = _require_fields(report["workloads"], DEFAULT_WORKLOADS, "workloads")
+    # The kit's minimal exchange format omits the oracle. Our runner saves it,
+    # so check the baseline against it too, even when every variant agrees.
+    oracle = None
+    if "oracle_token_ids" in report:
+        oracle = _require_fields(report["oracle_token_ids"], DEFAULT_WORKLOADS, "oracle_token_ids")
     if not isinstance(inputs, Mapping):
         raise ValueError("Expected a workload fixture object.")
     summaries = {}
@@ -95,6 +103,12 @@ def verify_results(inputs, report):
         variants = _require_fields(workloads[family], DEFAULT_VARIANTS, family)
         family_summaries = {}
         reference = None
+        if oracle is not None:
+            reference = _require_fields(oracle[family], fixture, f"{family} oracle")
+            for rid, ids in reference.items():
+                if (not isinstance(ids, list) or len(ids) != fixture[rid]["output_tokens"]
+                        or any(type(token) is not int or token < 0 for token in ids)):
+                    raise ValueError(f"Invalid oracle tokens for {family}/{rid}.")
         for variant in DEFAULT_VARIANTS:
             trials = variants[variant]["trials"]
             if not isinstance(trials, list) or len(trials) != 3:
@@ -115,7 +129,8 @@ def verify_results(inputs, report):
             variant: compare_against_baseline(family_summaries["baseline"], family_summaries[variant], family)
             for variant in DEFAULT_VARIANTS if variant != "baseline"
         }
-    return {"summaries": summaries, "comparisons": comparisons, "token_count": token_count}
+    return {"summaries": summaries, "comparisons": comparisons, "token_count": token_count,
+            "reference": "stored serial oracle" if oracle is not None else "first baseline replay"}
 
 
 def _format_report(verification):
@@ -159,13 +174,14 @@ def main(argv=None):
     for line in _format_report(verification):
         print(line)
     commits = verification["token_count"]
-    print(f"Verified 18 trials with {commits} token IDs and {commits} timestamps.")
+    print(f"Checked 18 trials with {commits} token IDs and {commits} timestamps "
+          f"against the {verification['reference']}.")
     if any(
         not summary["all_exact"]
         for variants in verification["summaries"].values()
         for summary in variants.values()
     ):
-        print("Inexact evidence: one or more token lists differ from the first baseline replay.", file=sys.stderr)
+        print(f"Inexact evidence: token lists differ from the {verification['reference']}.", file=sys.stderr)
         return 1
     return 0
 

@@ -7,15 +7,11 @@
 | Burst p95 time to first token | 8,241.34 ms | **2,796.50 ms** | **2.95×** |
 | Streaming Pressure p95 worst steady-stream gap | 429.10 ms | **137.19 ms** | **3.13×** |
 
-All 5,472 public token IDs matched the independent greedy oracle across 18 trials. Both timing guards passed for **70/70 practice-equivalent numerical points**. The eight official hidden traces and judge-driver timings remain untested. [Raw public results](results/practice.json) · [Live reuse comparison](results/live-reuse/README.md) · [Scoring rules](evaluation.md)
+All **5,472 token IDs** across 18 public trials matched the serial greedy oracle. The optimized engine passed the makespan guard on both workloads and the TTFT guard on Pressure. The official score depends on eight private traces and the judge’s own timestamps.
 
-**What changed in [`263b7fe`](https://github.com/shantanu-1607/clash-of-cache/commit/263b7fe6e56aadedb4ea52b744a1f55b0f2610ec)**
+[Reproduce the benchmark](#reproduce-the-benchmark) · [Inspect raw results](results/practice.json) · [Run the live check](#live-check) · [Architecture](#architecture) · [Scoring rules](evaluation.md)
 
-Identical prompts can now share tokens while the first request is still generating. Across six paired T4 comparisons with the previous release, Burst p95 time to first token fell **6.9%** and total completion time fell **10.0%**. Streaming Pressure showed no clear change. [How the comparison works](#sharing-tokens-between-overlapping-requests)
-
-**Fallback** · [Previous engine and full checkout at `af9bbb3`](https://github.com/shantanu-1607/clash-of-cache/tree/fallback/verified-af9bbb3) · [Original practice results](results/optimization/practice.json)
-
-[Architecture](#architecture) · [Results](#public-benchmark-results) · [Correctness fix](#first-chunk-correctness-fix) · [Stress tests](#additional-validation) · [Reproduce](#reproduce-the-benchmark) · [Live check](#live-check)
+**Judge entry point** — [`submission.make_engine(context, variant)`](submission.py) accepts `optimized` and `ablation`. The ablation disables decode graph replay while keeping scheduling, prefill and cache reuse fixed. [Public comparison](#public-benchmark-results) · [Overlapping prompt reuse](#sharing-tokens-between-overlapping-requests) · [Correctness regression](#first-chunk-correctness-fix)
 
 ## The challenge
 
@@ -131,7 +127,7 @@ The public ablation changes **decode graph replay** alone. Each cell below summa
 
 ### Sharing tokens between overlapping requests
 
-The previous release at `af9bbb3` waited for a whole continuation to finish before reusing it. In all six paired Burst rounds, one repeated prompt arrived in time to reuse an active stream. The optimized engine served 48 tokens from prior work each round, up from 24. It skipped four full prefill chunks and 23 decode forwards. Median paired Burst p95 TTFT fell **6.9%** and makespan fell **10.0%**. Pressure had no identical prompts to share. Its median paired gap changed by less than 0.3%.
+The [previous release at `af9bbb3`](https://github.com/shantanu-1607/clash-of-cache/tree/fallback/verified-af9bbb3) waited for a whole continuation to finish before reusing it. In all six paired Burst rounds, one repeated prompt arrived in time to reuse an active stream. The optimized engine served 48 tokens from prior work each round, up from 24. It skipped four full prefill chunks and 23 decode forwards. Median paired Burst p95 TTFT fell **6.9%** and makespan fell **10.0%**. Pressure had no identical prompts to share. Its median paired gap changed by less than 0.3%.
 
 The [previous standalone practice run](results/optimization/practice.json) recorded 2,770.45 ms on Burst and 129.15 ms on Pressure. Both absolute times were lower than in the new standalone run. The six alternating pairs compare versions under the same session conditions and isolate the benefit on Burst.
 
@@ -211,7 +207,11 @@ Giving the extra turn to a short request reduced median p95 TTFT from **3,481.50
 
 ## Reproduce the benchmark
 
-1. Use a clean checkout and select **T4 GPU** under **Runtime → Change runtime type** in Colab. Run from the repository root. The setup script installs and verifies the pinned text-inference environment.
+**Colab notebook.** Select a single hosted T4. From a clean checkout, run `python scripts/package_project.py` locally. Open [the project notebook](notebooks/setup-colab.ipynb) in Colab and upload `dist/drafts-on-two-clocks.zip` when prompted. The notebook rehearses the live check first. Enable `run_full_practice` in the last cell for the full experiment.
+
+**Command line.** Use a clean Git checkout of the submitted commit in Colab. A GitHub source ZIP lacks the revision metadata the runner checks. Run the following from the repository root.
+
+1. Install the pinned environment and prepare the fixtures.
 
    ```sh
    python benchmark/setup_t4.py
@@ -225,13 +225,13 @@ Giving the extra turn to a short request reduced median p95 TTFT from **3,481.50
    python -m benchmark.practice --inputs public-inputs.json --trials 3 --out results/practice.json
    ```
 
-3. Verify the result with the same tokenized inputs. The verifier runs on CPU and recomputes metrics and timing guards from the callbacks.
+3. Verify the result with the same tokenized inputs. The verifier checks all three variants against the saved serial oracle and recomputes metrics and timing guards from the callbacks. To audit the committed results on CPU, install the local dependencies below, prepare the public inputs, then run just the verifier.
 
    ```sh
    python -m benchmark.verify_results --inputs public-inputs.json --results results/practice.json
    ```
 
-The runner regenerates the serial greedy oracle, runs the prescribed warmup before each measurement, and resets peak memory statistics. Timings use the host monotonic clock and timestamp each synchronous callback. The saved JSON includes the environment, oracle tokens, and per-request `token_ids`, `scheduled_arrival_ms`, and `commit_ms`. The recorded T4 source revision identifies the measured engine commit, `263b7fe`. Kit integrity was checked locally and the pinned runtime was verified in Colab. [Benchmark runner](benchmark/practice.py) · [Verifier](benchmark/verify_results.py)
+The runner regenerates the serial greedy oracle, runs the prescribed warmup before each measurement, and resets peak memory statistics. Timings use the host monotonic clock and timestamp each synchronous callback. The saved JSON includes the environment, oracle tokens, and per-request `token_ids`, `scheduled_arrival_ms`, and `commit_ms`. The [recorded run](results/live-reuse/README.md#additional-exactness-checks) used engine commit `263b7fe`. The organizer kit was checked locally and the pinned runtime was verified in Colab. The command above checks both in Colab. Use a fresh checkout or a separate `--out` path for repeat experiments because writing new results changes the tracked file. [Benchmark runner](benchmark/practice.py) · [Verifier](benchmark/verify_results.py)
 
 | Component | Pin for the measured run |
 | --- | --- |
@@ -263,7 +263,18 @@ python -m benchmark.practice --inputs results/rehearsal-inputs.json --variants o
 python -m benchmark.inspect_trace --inputs results/rehearsal-inputs.json --results results/rehearsal.json
 ```
 
-The previous release rehearsal matched **32 Burst tokens** and **76 Pressure tokens**. On Pressure, stream `s2` committed tokens 8 and 9 at **831.974 ms** and **942.227 ms**, a **110.253 ms** gap. The inspector checks the token IDs against the stored oracle and reports the callback pair. [Rehearsal results](results/optimization/rehearsal.json) · [Callback inspector](benchmark/inspect_trace.py)
+### Trace a scheduling decision
+
+After preparing the inputs, run `python -m benchmark.inspect_trace --variant optimized` against the checked-in [practice JSON](results/practice.json). The inspector checks every callback against the serial oracle. Token positions below are one-based.
+
+In Pressure trial 3, [`_select_decoders`](engine/fifo.py) gives the oldest four GPU decoders a turn each step. While requests are queued, the shortest later decoder can earn an extra turn only if it has fewer tokens left than all four. At 5003.238 ms, `p1` finished. The oldest steady stream then had only four tokens left, so `p2` with 15 remaining could not take the extra turn. It resumed after `s0` and `s1` finished. The driver measures only the four steady streams for the gap metric.
+
+| Pressure trial 3 | Tokens | Start (ms) | End (ms) | Gap (ms) |
+| --- | --- | ---: | ---: | ---: |
+| Worst steady gap, `s1` | 19 → 20 | 2136.220427 | 2273.410877 | 137.190 |
+| Worst delayed gap, `p2` | 1 → 2 | 2347.171326 | 5522.930484 | 3175.759 |
+
+Gaps use the unrounded timestamps. The long pause on `p2` illustrates the cost of prioritizing older streams. Pressure also checks time to first token and makespan across **all** requests, but neither guard directly limits the pause after a delayed request’s first token. [Callback inspector](benchmark/inspect_trace.py) · [Earlier rehearsal records](results/optimization/rehearsal.json)
 
 ## Submission files and credits
 
@@ -277,6 +288,6 @@ The previous release rehearsal matched **32 Burst tokens** and **76 Pressure tok
 | [`results/optimization/`](results/optimization/) | Earlier release comparisons and rehearsal callbacks |
 | [`results/submission-retest/`](results/submission-retest) | Failing prompt, tensor comparison, and corrected edge replays |
 | [`decision.md`](decision.md) | Experiments, regressions, and implementation decisions |
-| `report.pdf` | Separate team-authored 3–5 page submission deliverable, pending |
+| `report.pdf` | Required 3–5 page participant report at the repository root |
 
 The project implements scheduling, graph capture and replay, cache ownership, benchmarking, and callback inspection. IICPC supplied the fixture, adapter contract, and scoring rules. Qwen supplies the model and tokenizer, Transformers supplies Qwen2 and the dynamic KV cache, and PyTorch supplies CUDA Graphs and SDPA. [Qwen2.5-1.5B](https://huggingface.co/Qwen/Qwen2.5-1.5B) · [Transformers](https://github.com/huggingface/transformers) · [PyTorch](https://pytorch.org/)
