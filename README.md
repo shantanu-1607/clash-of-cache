@@ -9,7 +9,7 @@
 
 All **5,472 token IDs** across 18 public trials matched the serial greedy oracle. The optimized engine passed the makespan guard on both workloads and the TTFT guard on Pressure. The official score depends on eight private traces and the judge’s own timestamps.
 
-[Reproduce the benchmark](#reproduce-the-benchmark) · [Inspect raw results](results/practice.json) · [Run the live check](#live-check) · [Architecture](#architecture) · [Scoring rules](evaluation.md)
+[Read the report](report.pdf) · [Reproduce the benchmark](#reproduce-the-benchmark) · [Inspect raw results](results/practice.json) · [Run the live check](#live-check) · [Architecture](#architecture) · [Scoring rules](evaluation.md)
 
 **Judge entry point** — [`submission.make_engine(context, variant)`](submission.py) accepts `optimized` and `ablation`. The ablation disables decode graph replay while keeping scheduling, prefill and cache reuse fixed. [Public comparison](#public-benchmark-results) · [Overlapping prompt reuse](#sharing-tokens-between-overlapping-requests) · [Correctness regression](#first-chunk-correctness-fix)
 
@@ -288,6 +288,6 @@ Gaps use the unrounded timestamps. The long pause on `p2` illustrates the cost o
 | [`results/optimization/`](results/optimization/) | Earlier release comparisons and rehearsal callbacks |
 | [`results/submission-retest/`](results/submission-retest) | Failing prompt, tensor comparison, and corrected edge replays |
 | [`decision.md`](decision.md) | Experiments, regressions, and implementation decisions |
-| `report.pdf` | Required 3–5 page participant report at the repository root |
+| [`report.pdf`](report.pdf) | Required 3–5 page participant report at the repository root |
 
 The project implements scheduling, graph capture and replay, cache ownership, benchmarking, and callback inspection. IICPC supplied the fixture, adapter contract, and scoring rules. Qwen supplies the model and tokenizer, Transformers supplies Qwen2 and the dynamic KV cache, and PyTorch supplies CUDA Graphs and SDPA. [Qwen2.5-1.5B](https://huggingface.co/Qwen/Qwen2.5-1.5B) · [Transformers](https://github.com/huggingface/transformers) · [PyTorch](https://pytorch.org/)
