@@ -9,6 +9,12 @@
 
 All 5,472 public token IDs matched the independent greedy oracle across 18 trials. Both timing guards passed for **70/70 practice-equivalent numerical points**. The eight official hidden traces and judge-driver timings remain untested. [Raw public results](results/practice.json) · [Live reuse comparison](results/live-reuse/README.md) · [Scoring rules](evaluation.md)
 
+**What changed in [`263b7fe`](https://github.com/shantanu-1607/clash-of-cache/commit/263b7fe6e56aadedb4ea52b744a1f55b0f2610ec)**
+
+Identical prompts can now share tokens while the first request is still generating. Across six paired T4 comparisons with the previous release, Burst p95 time to first token fell **6.9%** and total completion time fell **10.0%**. Streaming Pressure showed no clear change. [How the comparison works](#sharing-tokens-between-overlapping-requests)
+
+**Fallback** · [Previous engine and full checkout at `af9bbb3`](https://github.com/shantanu-1607/clash-of-cache/tree/fallback/verified-af9bbb3) · [Original practice results](results/optimization/practice.json)
+
 [Architecture](#architecture) · [Results](#public-benchmark-results) · [Correctness fix](#first-chunk-correctness-fix) · [Stress tests](#additional-validation) · [Reproduce](#reproduce-the-benchmark) · [Live check](#live-check)
 
 ## The challenge

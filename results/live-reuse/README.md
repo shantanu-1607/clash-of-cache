@@ -1,6 +1,6 @@
 # Overlapping prompt reuse on a single T4
 
-Measured source `263b7fe6e56aadedb4ea52b744a1f55b0f2610ec`. The paired control uses the engine and adapter from `af9bbb3b59cbb211aeeb9cdfcee9e9df81e0b463` with import names isolated in the comparison process. Both use the same pinned Qwen2.5-1.5B weights, FP16 precision, eager singleton attention and CUDA graphs. See the [pre-implementation criteria](../../docs/live-reuse-plan.md).
+The [current engine at `263b7fe`](https://github.com/shantanu-1607/clash-of-cache/commit/263b7fe6e56aadedb4ea52b744a1f55b0f2610ec) and the [fallback at `af9bbb3`](https://github.com/shantanu-1607/clash-of-cache/tree/fallback/verified-af9bbb3) ran in the same process with separate import names. The standalone practice records are available for the [current engine](../practice.json) and the [fallback](../optimization/practice.json). Both use the same pinned Qwen2.5-1.5B weights, FP16 precision, eager singleton attention and CUDA graphs. See the [pre-implementation criteria](../../docs/live-reuse-plan.md).
 
 ## Public comparison
 
