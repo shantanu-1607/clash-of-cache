@@ -4,10 +4,10 @@
 
 | Public T4 result | Baseline | Optimized | Speedup |
 | --- | ---: | ---: | ---: |
-| Burst p95 time to first token | 8,122.20 ms | **2,770.45 ms** | **2.93×** |
-| Streaming Pressure p95 worst steady-stream gap | 393.29 ms | **129.15 ms** | **3.05×** |
+| Burst p95 time to first token | 8,241.34 ms | **2,796.50 ms** | **2.95×** |
+| Streaming Pressure p95 worst steady-stream gap | 429.10 ms | **137.19 ms** | **3.13×** |
 
-The public practice suite earned **70/70 practice-equivalent numerical points** and passed both timing guards. Across **41 T4 replays** covering the public suite, paired comparison, held-out cases, and rehearsal, all **12,992 tokens** matched the serial oracle. The eight official hidden traces and judge-driver timings remain untested. [Raw public results](results/practice.json) · [Validation evidence](results/optimization/README.md) · [Scoring rules](evaluation.md)
+All 5,472 public token IDs matched the independent greedy oracle across 18 trials. Both timing guards passed for **70/70 practice-equivalent numerical points**. The eight official hidden traces and judge-driver timings remain untested. [Raw public results](results/practice.json) · [Live reuse comparison](results/live-reuse/README.md) · [Scoring rules](evaluation.md)
 
 [Architecture](#architecture) · [Results](#public-benchmark-results) · [Correctness fix](#first-chunk-correctness-fix) · [Stress tests](#additional-validation) · [Reproduce](#reproduce-the-benchmark) · [Live check](#live-check)
 
@@ -17,7 +17,9 @@ A burst of arrivals needs prompt processing to begin quickly. At the same time, 
 
 ## Architecture
 
-A replay-local memo stores completed greedy continuations under their full tokenized prompt. A hit requires an identical prompt and enough previously verified tokens to meet the requested budget. The engine serves up to eight cached tokens per step without using a GPU decode slot. A separate cache stores up to eight first-chunk KV snapshots from 128-token prompts. A longer prompt can reuse a snapshot only when all 128 tokens match. The engine copies the snapshot into graph scratch or request-owned cache before continuing. Decode uses a pinned host buffer for token and position inputs. The scalar result read synchronizes the replay before the buffer is overwritten.
+The engine looks up each complete tokenized prompt within the current replay. It first tries a completed answer with enough tokens. Otherwise, a matching active decoder in the regular window can supply its committed tokens if its output budget covers the entire new request. A duplicate can catch up by eight tokens per step. Once caught up, it receives new tokens immediately after the producer emits them, within the same limit. Each request retains its own slot, token count and callbacks. The duplicate reads committed IDs without copying the producer’s KV cache.
+
+A separate cache stores up to eight first-chunk KV snapshots from 128-token prompts. A longer prompt can reuse a snapshot only when all 128 tokens match. The engine copies the snapshot into graph scratch or request-owned cache before continuing. Decode uses a pinned host buffer for token and position inputs. The scalar result read synchronizes the replay before the buffer is overwritten.
 
 ### One scheduler step
 
@@ -86,59 +88,48 @@ The public ablation changes **decode graph replay** alone. Each cell below summa
 
 | Workload | Variant | Exact requests | p95 TTFT (ms) | p95 steady gap (ms) | Makespan (ms) | Peak allocated (MiB) |
 | --- | --- | --- | --- | --- | --- | --- |
-| Burst | Baseline | 100% | 8122.204 | — | 11675.412 | 3071.021 |
-| Burst | Optimized | 100% | 2770.448 | — | 5864.901 | 3165.831 |
-| Burst | Ablation | 100% | 4741.144 | — | 10147.140 | 3157.481 |
-| Pressure | Baseline | 100% | 12322.319 | 393.288 | 13712.861 | 3080.755 |
-| Pressure | Optimized | 100% | 6349.548 | 129.153 | 7666.917 | 3224.893 |
-| Pressure | Ablation | 100% | 10653.228 | 221.093 | 12865.349 | 3216.543 |
+| Burst | Baseline | 100% | 8241.344 | — | 11695.694 | 3071.021 |
+| Burst | Optimized | 100% | 2796.496 | — | 5600.326 | 3165.831 |
+| Burst | Ablation | 100% | 4221.539 | — | 9469.554 | 3157.481 |
+| Pressure | Baseline | 100% | 12335.300 | 429.099 | 13707.382 | 3080.755 |
+| Pressure | Optimized | 100% | 6703.080 | 137.190 | 8063.407 | 3224.893 |
+| Pressure | Ablation | 100% | 10980.199 | 275.361 | 12933.761 | 3216.543 |
 
-Optimized makespan was **50.2%** of baseline on Burst and **55.9%** on Pressure. Pressure p95 TTFT was **51.5%** of baseline. All optimized timing guards passed. The public pair yields **70.00/70** practice-equivalent numerical points. [Raw public results](results/practice.json) · [Scoring rules](evaluation.md)
+[All 18 trial records](results/practice.json) include arrival times, token IDs, callback timestamps and peak memory.
 
 <details>
 <summary>All 18 public trials</summary>
 
 | Workload | Variant | Trial | Exact requests | p95 TTFT (ms) | p95 steady gap (ms) | Makespan (ms) | Peak allocated (MiB) |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Burst | Baseline | 1 | 12/12 | 7778.846 | — | 11675.412 | 3071.021 |
-| Burst | Baseline | 2 | 12/12 | 8122.204 | — | 11430.811 | 3071.021 |
-| Burst | Baseline | 3 | 12/12 | 8399.722 | — | 11778.056 | 3071.021 |
-| Burst | Optimized | 1 | 12/12 | 2754.760 | — | 5802.221 | 3165.831 |
-| Burst | Optimized | 2 | 12/12 | 2770.448 | — | 5864.901 | 3165.831 |
-| Burst | Optimized | 3 | 12/12 | 2816.880 | — | 5914.145 | 3165.831 |
-| Burst | Ablation | 1 | 12/12 | 5161.665 | — | 10452.242 | 3157.481 |
-| Burst | Ablation | 2 | 12/12 | 4489.690 | — | 9958.928 | 3157.481 |
-| Burst | Ablation | 3 | 12/12 | 4741.144 | — | 10147.140 | 3157.481 |
-| Pressure | Baseline | 1 | 12/12 | 12297.120 | 427.530 | 13712.861 | 3080.755 |
-| Pressure | Baseline | 2 | 12/12 | 12527.715 | 393.288 | 14285.235 | 3080.755 |
-| Pressure | Baseline | 3 | 12/12 | 12322.319 | 390.927 | 13694.453 | 3080.755 |
-| Pressure | Optimized | 1 | 12/12 | 6347.547 | 129.153 | 7666.917 | 3224.893 |
-| Pressure | Optimized | 2 | 12/12 | 6349.548 | 127.840 | 7659.104 | 3224.893 |
-| Pressure | Optimized | 3 | 12/12 | 6395.636 | 129.172 | 7719.465 | 3224.893 |
-| Pressure | Ablation | 1 | 12/12 | 10653.228 | 221.093 | 12919.368 | 3216.543 |
-| Pressure | Ablation | 2 | 12/12 | 10705.823 | 310.460 | 12865.349 | 3216.543 |
-| Pressure | Ablation | 3 | 12/12 | 10625.258 | 216.287 | 12815.360 | 3216.543 |
+| Burst | Baseline | 1 | 12/12 | 8241.344 | — | 11517.819 | 3071.021 |
+| Burst | Baseline | 2 | 12/12 | 8405.316 | — | 11723.595 | 3071.021 |
+| Burst | Baseline | 3 | 12/12 | 7751.164 | — | 11695.694 | 3071.021 |
+| Burst | Optimized | 1 | 12/12 | 2844.681 | — | 5683.216 | 3165.831 |
+| Burst | Optimized | 2 | 12/12 | 2796.496 | — | 5600.326 | 3165.831 |
+| Burst | Optimized | 3 | 12/12 | 2756.737 | — | 5544.164 | 3165.831 |
+| Burst | Ablation | 1 | 12/12 | 4221.539 | — | 9701.048 | 3157.481 |
+| Burst | Ablation | 2 | 12/12 | 4834.075 | — | 9457.877 | 3157.481 |
+| Burst | Ablation | 3 | 12/12 | 4169.024 | — | 9469.554 | 3157.481 |
+| Pressure | Baseline | 1 | 12/12 | 12290.301 | 429.099 | 13668.651 | 3080.755 |
+| Pressure | Baseline | 2 | 12/12 | 12371.635 | 452.495 | 13740.582 | 3080.755 |
+| Pressure | Baseline | 3 | 12/12 | 12335.300 | 396.712 | 13707.382 | 3080.755 |
+| Pressure | Optimized | 1 | 12/12 | 6712.109 | 145.938 | 8072.392 | 3224.893 |
+| Pressure | Optimized | 2 | 12/12 | 6703.080 | 136.774 | 8063.407 | 3224.893 |
+| Pressure | Optimized | 3 | 12/12 | 6688.119 | 137.190 | 8044.061 | 3224.893 |
+| Pressure | Ablation | 1 | 12/12 | 10967.373 | 275.361 | 12933.761 | 3216.543 |
+| Pressure | Ablation | 2 | 12/12 | 10980.199 | 272.770 | 12939.211 | 3216.543 |
+| Pressure | Ablation | 3 | 12/12 | 10989.190 | 291.473 | 12920.720 | 3216.543 |
 
 </details>
 
-### What the measurements show
+### Sharing tokens between overlapping requests
 
-The paired comparison ran three trials per workload and engine on the same T4. All **3,648 tokens** matched the serial oracle across the 12 runs. The previous verified engine is preserved at commit `027a6cd`. [Fallback branch](https://github.com/shantanu-1607/clash-of-cache/tree/fallback/verified-singleton)
+The previous release at `af9bbb3` waited for a whole continuation to finish before reusing it. In all six paired Burst rounds, one repeated prompt arrived in time to reuse an active stream. The optimized engine served 48 tokens from prior work each round, up from 24. It skipped four full prefill chunks and 23 decode forwards. Median paired Burst p95 TTFT fell **6.9%** and makespan fell **10.0%**. Pressure had no identical prompts to share. Its median paired gap changed by less than 0.3%.
 
-| Median of three trials | Verified fallback | Improved engine | Reduction |
-| --- | ---: | ---: | ---: |
-| Burst p95 time to first token | 3,102.87 ms | 2,827.56 ms | **8.9%** |
-| Burst makespan | 6,400.80 ms | 5,919.65 ms | **7.5%** |
-| Pressure p95 time to first token | 6,456.26 ms | 6,427.43 ms | **0.4%** |
-| Pressure p95 worst steady-stream gap | 134.00 ms | 130.65 ms | **2.5%** |
-| Pressure makespan | 7,865.38 ms | 7,766.43 ms | **1.3%** |
+The [previous standalone practice run](results/optimization/practice.json) recorded 2,770.45 ms on Burst and 129.15 ms on Pressure. Both absolute times were lower than in the new standalone run. The six alternating pairs compare versions under the same session conditions and isolate the benefit on Burst.
 
-- **Burst continuation reuse.** Each paired optimized replay served 24 tokens from a completed exact continuation.
-- **Pressure prefix reuse.** Each paired optimized replay restored 4 first-chunk snapshots. Peak allocated GPU memory rose by 14 MiB on this workload.
-- **Pressure critical intervals.** In all three paired fallback runs, the worst steady gap contained both an extra decode callback and another request’s first-token callback. In the optimized runs, the worst gap contained one other request’s decode callback and zero first-token callbacks. The schedule separates those operations when a later chunk completes prefill.
-- **Short-queue scheduler control.** Separating the short extra decode from prefill lowered the steady gap from 134.41 to 117.14 ms. First-token latency increased on this fixture and remained within the judging guard. The practice-equivalent latency score rose from 18.07 to 20.00.
-
-[Paired callbacks](results/optimization/paired.json) · [Short-queue scheduler control](results/optimization/queue.json) · [Additional replay validation](results/optimization/heldout.json)
+[Paired timings and controls](results/live-reuse/README.md) · [Experiment plan](docs/live-reuse-plan.md) · [Previous release comparisons](results/optimization/README.md)
 
 ## First-chunk correctness fix
 
@@ -151,7 +142,9 @@ The first graph now passes `{"full_attention": None}` to Qwen2, which selects th
 
 ## Additional validation
 
-The improved engine and its ablation matched **3,764 of 3,764 tokens** in nine held-out T4 replays. Cases included shared prefixes, mixed output budgets, staggered arrivals, and the first-token regression. On the largest Pressure trace, the improved engine matched all **1,536 tokens** in **38.82 s** against the **90 s** deadline, with 24 requests of 768 prompt tokens and 64 generated tokens each. [Held-out replay records](results/optimization/heldout.json)
+The live reuse build matched all **3,764 tokens** across 9 additional T4 replays. These covered mixed budgets, prefix similarities, past numerical failures and maximum Pressure. [Validation details](results/live-reuse/README.md)
+
+The previous release at `af9bbb3` and its ablation matched **3,764 of 3,764 tokens** in nine held-out T4 replays. Cases included shared prefixes, mixed output budgets, staggered arrivals, and the first-token regression. On the largest Pressure trace, the improved engine matched all **1,536 tokens** in **38.82 s** against the **90 s** deadline, with 24 requests of 768 prompt tokens and 64 generated tokens each. [Held-out replay records](results/optimization/heldout.json)
 
 The earlier first-chunk fix matched all **2,903 tokens** in these 14 T4 replays. Times below run from replay start to the last callback and include scheduled idle time. The regression row reports the range across both variants. [Replay records](results/submission-retest/candidate-edge-retest.json)
 
@@ -232,7 +225,7 @@ Giving the extra turn to a short request reduced median p95 TTFT from **3,481.50
    python -m benchmark.verify_results --inputs public-inputs.json --results results/practice.json
    ```
 
-The runner regenerates the serial greedy oracle, runs the prescribed warmup before each measurement, and resets peak memory statistics. Timings use the host monotonic clock and timestamp each synchronous callback. The saved JSON includes the environment, oracle tokens, and per-request `token_ids`, `scheduled_arrival_ms`, and `commit_ms`. The recorded T4 source revision identifies the measured engine commit, `00d2b53`. Kit integrity was checked locally and the pinned runtime was verified in Colab. [Benchmark runner](benchmark/practice.py) · [Verifier](benchmark/verify_results.py)
+The runner regenerates the serial greedy oracle, runs the prescribed warmup before each measurement, and resets peak memory statistics. Timings use the host monotonic clock and timestamp each synchronous callback. The saved JSON includes the environment, oracle tokens, and per-request `token_ids`, `scheduled_arrival_ms`, and `commit_ms`. The recorded T4 source revision identifies the measured engine commit, `263b7fe`. Kit integrity was checked locally and the pinned runtime was verified in Colab. [Benchmark runner](benchmark/practice.py) · [Verifier](benchmark/verify_results.py)
 
 | Component | Pin for the measured run |
 | --- | --- |
@@ -264,7 +257,7 @@ python -m benchmark.practice --inputs results/rehearsal-inputs.json --variants o
 python -m benchmark.inspect_trace --inputs results/rehearsal-inputs.json --results results/rehearsal.json
 ```
 
-The release rehearsal matched **32 Burst tokens** and **76 Pressure tokens**. On Pressure, stream `s2` committed tokens 8 and 9 at **831.974 ms** and **942.227 ms**, a **110.253 ms** gap. The inspector checks the token IDs against the stored oracle and reports the callback pair. [Rehearsal results](results/optimization/rehearsal.json) · [Callback inspector](benchmark/inspect_trace.py)
+The previous release rehearsal matched **32 Burst tokens** and **76 Pressure tokens**. On Pressure, stream `s2` committed tokens 8 and 9 at **831.974 ms** and **942.227 ms**, a **110.253 ms** gap. The inspector checks the token IDs against the stored oracle and reports the callback pair. [Rehearsal results](results/optimization/rehearsal.json) · [Callback inspector](benchmark/inspect_trace.py)
 
 ## Submission files and credits
 
@@ -274,7 +267,8 @@ The release rehearsal matched **32 Burst tokens** and **76 Pressure tokens**. On
 | [`engine/`](engine) | Scheduling, prefill graphs, decode graphs, and per-request state |
 | [`requirements.txt`](requirements.txt) | Additional dependency entry point |
 | [`results/practice.json`](results/practice.json) | Final 18-trial public benchmark from the pinned T4 |
-| [`results/optimization/`](results/optimization/) | Paired results, held-out validation, and rehearsal callbacks |
+| [`results/live-reuse/`](results/live-reuse/) | Live reuse comparison, controls and held-out validation |
+| [`results/optimization/`](results/optimization/) | Earlier release comparisons and rehearsal callbacks |
 | [`results/submission-retest/`](results/submission-retest) | Failing prompt, tensor comparison, and corrected edge replays |
 | [`decision.md`](decision.md) | Experiments, regressions, and implementation decisions |
 | `report.pdf` | Separate team-authored 3–5 page submission deliverable, pending |

@@ -1186,3 +1186,29 @@ silently rewriting its history. Planned checks are not passing checks.
 - [Final scheduler screen](results/optimization/final-turn-screen.json) ·
   [Final paired measurements](results/optimization/paired.json) ·
   [Held-out validation](results/optimization/heldout.json)
+
+## D057 — Share committed tokens across overlapping exact prompts
+
+Keep the validated release at `af9bbb3` on the local branch
+`fallback/verified-af9bbb3`. The new inference code is `263b7fe`.
+The [plan](docs/live-reuse-plan.md) fixed the acceptance criteria before coding.
+
+A completed-output cache misses identical prompts while the original is
+still generating. The newer request may follow a matching regular decoder
+that can cover its full budget. Both calls retain their own callbacks and
+admission slots. The follower drains earlier IDs first, up to eight tokens
+per step, and receives each new committed ID within that same limit.
+A producer that retires leaves its ID list available until followers finish.
+No attention kernels, model weights or mutable KV ownership changed.
+
+The candidate won all six alternating T4 Burst pairs. Median paired TTFT
+fell 6.90% and makespan fell 9.99%. Public Pressure had no live hits and
+changed by less than 0.3% on each paired timing measure. The independent
+18-trial run scored 70/70 practice-equivalent points. Its raw primary
+times were higher than the prior standalone run. Use the paired comparison
+to assess the code change. Workloads without overlapping prompts may see
+no benefit. Official hidden tests remain unavailable.
+
+[Comparison and controls](results/live-reuse/README.md) ·
+[Earlier standalone results](results/optimization/practice.json) ·
+[Current standalone results](results/practice.json)
